@@ -60,6 +60,11 @@ const SidebarItems = [
         domain: "psp"
     },
     {
+        name: "BIN Table",
+        route: "/bin-table",
+        domain: "psp"
+    },
+    {
         name: "Catalogo Dati Informativi",
         route: "/cdis",
         domain: "psp"

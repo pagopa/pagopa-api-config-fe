@@ -43,6 +43,8 @@ import RefreshConfigPage from "../pages/configuration/RefreshConfig";
 import CDS from "../pages/cds/CDS";
 import PspView from "../pages/views/PspView";
 import CreditorInstitutionView from "../pages/views/CreditorInstitutionsView";
+import BinTable from "../pages/bintable/BinTable";
+import BinTableAdd from "../pages/bintable/BinTableAdd";
 import PaymentMedothodsPage from "../pages/paymentmethods/PaymentMethodsPage";
 
 
@@ -103,6 +105,9 @@ export default class Routes extends React.Component {
                                         const edit: boolean = new URLSearchParams(props.location.search).get("edit") !== null;
                                         return edit ? <EditChannel {...props} /> : <Channel {...props} />;
                                     }}/>
+
+                                    <Route path="/bin-table" exact component={BinTable}/>
+                                    <Route path="/bin-table/add" exact component={BinTableAdd}/>
 
                                     <Route path="/cdis" exact component={CDIs} />
                                     <Route path="/cdis/check" exact component={CheckCDI} />
