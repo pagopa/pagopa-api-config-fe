@@ -1,64 +1,13 @@
 import React, {useState} from "react";
-import {Alert, Badge, Breadcrumb, Button, Card, Form, Table} from "react-bootstrap";
+import {Alert, Breadcrumb, Button, Card, Form, Table} from "react-bootstrap";
 import {useMsal} from "@azure/msal-react";
 import {AddAnalysis} from "../../../generated/api/AddAnalysis";
 import {ApplyResult} from "../../../generated/api/ApplyResult";
-import {OverlapDto} from "../../../generated/api/OverlapDto";
-import RangeLanes, {Lane} from "../../components/RangeLanes";
-import {compareDigits, DigitRange} from "../../util/rangeMath";
+import OverlapList from "../../components/OverlapList";
 import {analyzeAdd, applyAdd, errorMessage, isConflict} from "../../util/binTableApi";
 import ApplyResultPanel from "../../components/ApplyResultPanel";
 import ConfirmApplyModal from "../../components/ConfirmApplyModal";
 import FindingList from "../../components/FindingList";
-
-const fileLane = (overlap: OverlapDto): Lane =>
-    ({label: `File · riga ${overlap.row} · BIN ${overlap.bin} · ABI ${overlap.abi}`, low: overlap.low_range, high: overlap.high_range, kind: "file"});
-
-const conflictLane = (conflict: OverlapDto["conflicts"][number]): Lane => ({
-    label: conflict.source === "table"
-        ? `Tabella · BIN ${conflict.partition_key ?? ""} · ABI ${conflict.abi ?? ""}`
-        : `File · riga ${conflict.file_row ?? ""}`,
-    low: conflict.low_range ?? "0",
-    high: conflict.high_range ?? "0",
-    kind: "conflict"
-});
-
-/** Part of the axis covered by both ranges (the ranges are known to overlap). */
-const intersectionOf = (a: DigitRange, b: DigitRange): DigitRange => ({
-    low: compareDigits(a.low, b.low) >= 0 ? a.low : b.low,
-    high: compareDigits(a.high, b.high) <= 0 ? a.high : b.high
-});
-
-/** Every row of the file that collides, with one comparison per colliding row. */
-const OverlapList = ({overlaps}: {overlaps: ReadonlyArray<OverlapDto>}) => (
-    <Card className="mb-3">
-        <Card.Header>
-            <strong>Intervalli sovrapposti ({overlaps.length})</strong>
-            <div className="small text-muted">
-                Per ogni riga del file, le righe con cui si sovrappone. Le barre sono su una scala comune;
-                la zona tratteggiata è la parte in conflitto.
-            </div>
-        </Card.Header>
-        <Card.Body style={{maxHeight: "32rem", overflowY: "auto"}} data-testid="overlap-list">
-            {overlaps.map((overlap) => (
-                <div key={overlap.row} className="mb-4">
-                    <h6>
-                        Riga {overlap.row} del file <Badge variant="danger">{overlap.conflicts.length} {overlap.conflicts.length === 1 ? "conflitto" : "conflitti"}</Badge>
-                    </h6>
-                    {overlap.conflicts.map((conflict, index) => {
-                        const own = fileLane(overlap);
-                        const other = conflictLane(conflict);
-                        return (
-                            <div key={index} className="border rounded p-2 mb-2">
-                                <RangeLanes lanes={[own, other]} conflictZone={intersectionOf(own, other)}/>
-                            </div>
-                        );
-                    })}
-                </div>
-            ))}
-        </Card.Body>
-    </Card>
-);
 
 /** What the confirmation tells the user is about to happen. */
 const applySummary = (analysis: AddAnalysis): string => {
@@ -179,7 +128,7 @@ export default function BinTableAdd(): React.ReactElement {
                     <FindingList title="Errori bloccanti" findings={analysis.errors} variant="danger"/>
                     <FindingList title="Avvisi" findings={analysis.warnings} variant="warning"/>
 
-                    {analysis.overlaps.length > 0 && <OverlapList overlaps={analysis.overlaps}/>}
+                    {analysis.overlaps.length > 0 && <OverlapList overlaps={analysis.overlaps} source="file"/>}
 
                     {analysis.accepted && analysis.to_insert.length > 0 && (
                         <div style={{maxHeight: "24rem", overflowY: "auto"}} data-testid="insert-list">

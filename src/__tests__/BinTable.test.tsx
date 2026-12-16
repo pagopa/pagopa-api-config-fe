@@ -1,7 +1,8 @@
 import React from "react";
-import {act, fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {act, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import BinTable from "../pages/bintable/BinTable";
+import {ChangeBasketProvider} from "../util/ChangeBasket";
 import * as api from "../util/binTableApi";
 
 /**
@@ -21,7 +22,7 @@ const pageOf = (rows: Array<Record<string, string>>) => ({
 });
 const row = {PartitionKey: "402360", RowKey: "402360", ABI: "36081", CIRCUIT: "VISA", LOW_RANGE: "4023600000000000000", HIGH_RANGE: "4023609999999999999", PRODUCT_CATEGORY: "D"};
 
-const renderPage = () => render(<MemoryRouter><BinTable/></MemoryRouter>);
+const renderPage = () => render(<MemoryRouter><ChangeBasketProvider><BinTable/></ChangeBasketProvider></MemoryRouter>);
 
 beforeEach(() => {
     jest.resetAllMocks();
@@ -85,4 +86,60 @@ test("an empty result says so", async () => {
     renderPage();
 
     expect(await screen.findByText("Nessuna riga trovata")).toBeInTheDocument();
+});
+
+test("the link to the changes shows how many are waiting, starting from none", async () => {
+    renderPage();
+    await screen.findByText("402360");
+
+    expect(screen.getByRole("link", {name: "Modifiche (0)"})).toHaveAttribute("href", "/bin-table/changes");
+});
+
+test("editing a row puts only what changed in the basket and marks the row", async () => {
+    renderPage();
+    await screen.findByText("402360");
+
+    fireEvent.click(screen.getByText("Modifica"));
+    fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Circuito"), {target: {value: "MASTERCARD"}});
+    fireEvent.click(screen.getByText("Aggiungi alle modifiche"));
+
+    expect(screen.getByRole("link", {name: "Modifiche (1)"})).toBeInTheDocument();
+    expect(screen.getByText("modifica in coda")).toBeInTheDocument();
+    // the table itself is not touched: nothing is written until the changes are applied
+    expect(screen.getByText("VISA")).toBeInTheDocument();
+});
+
+test("editing a row a second time shows what is already waiting", async () => {
+    renderPage();
+    await screen.findByText("402360");
+    fireEvent.click(screen.getByText("Modifica"));
+    fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Circuito"), {target: {value: "MASTERCARD"}});
+    fireEvent.click(screen.getByText("Aggiungi alle modifiche"));
+
+    fireEvent.click(screen.getByText("Modifica"));
+
+    expect(within(screen.getByRole("dialog")).getByLabelText("Circuito")).toHaveValue("MASTERCARD");
+});
+
+test("deleting a row queues the delete and the row says so", async () => {
+    renderPage();
+    await screen.findByText("402360");
+
+    fireEvent.click(screen.getByText("Elimina"));
+
+    expect(screen.getByRole("link", {name: "Modifiche (1)"})).toBeInTheDocument();
+    expect(screen.getByText("eliminazione in coda")).toBeInTheDocument();
+});
+
+test("a new row goes to the basket as an insert", async () => {
+    renderPage();
+    await screen.findByText("402360");
+
+    fireEvent.click(screen.getByText("Nuova riga"));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("BIN"), {target: {value: "535500"}});
+    fireEvent.change(dialog.getByLabelText("ABI"), {target: {value: "03069"}});
+    fireEvent.click(screen.getByText("Aggiungi alle modifiche"));
+
+    expect(screen.getByRole("link", {name: "Modifiche (1)"})).toBeInTheDocument();
 });

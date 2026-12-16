@@ -46,9 +46,11 @@ import CreditorInstitutionView from "../pages/views/CreditorInstitutionsView";
 import BinTable from "../pages/bintable/BinTable";
 import BinTableAdd from "../pages/bintable/BinTableAdd";
 import BinTableBackups from "../pages/bintable/BinTableBackups";
+import BinTableChanges from "../pages/bintable/BinTableChanges";
 import BinTableMigrate from "../pages/bintable/BinTableMigrate";
 import BinTableRestore from "../pages/bintable/BinTableRestore";
 import PaymentMedothodsPage from "../pages/paymentmethods/PaymentMethodsPage";
+import {ChangeBasketProvider} from "./ChangeBasket";
 
 
 export default class Routes extends React.Component {
@@ -59,6 +61,7 @@ export default class Routes extends React.Component {
                 <BrowserRouter>
                     <Route render={(props)=>(
                             <Layout {...props}>
+                                <ChangeBasketProvider>
                                 <Switch>
                                     <Route path="/" exact component={LandingPage}/>
 
@@ -111,6 +114,7 @@ export default class Routes extends React.Component {
 
                                     <Route path="/bin-table" exact component={BinTable}/>
                                     <Route path="/bin-table/add" exact component={BinTableAdd}/>
+                                    <Route path="/bin-table/changes" exact component={BinTableChanges}/>
                                     <Route path="/bin-table/migrate" exact component={BinTableMigrate}/>
                                     <Route path="/bin-table/backups" exact component={BinTableBackups}/>
                                     <Route path="/bin-table/restore" exact component={BinTableRestore}/>
@@ -139,6 +143,7 @@ export default class Routes extends React.Component {
 
                                     <Route component={NotFound}/>
                                 </Switch>
+                                </ChangeBasketProvider>
                             </Layout>
                     )}/>
                 </BrowserRouter>
