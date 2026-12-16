@@ -1,0 +1,82 @@
+import React from "react";
+import {fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {MemoryRouter} from "react-router-dom";
+import BinTableBackups from "../pages/bintable/BinTableBackups";
+import * as api from "../util/binTableApi";
+
+/**
+ * @jest-environment jsdom
+ */
+
+jest.mock("@azure/msal-react", () => {
+    const msal = {instance: {}, accounts: [{}]};
+    return {useMsal: () => msal};
+});
+jest.mock("../util/binTableApi");
+
+const info = {environment: "UAT", table_name: "pagopauweuafmsaissuerrangetable", storage_account: "pagopauafm"};
+const backup = (operation: string, created: string, extra: Record<string, unknown> = {}) =>
+    ({blob_name: `t/${created.replace(/[-:]/g, "")}_${operation}.csv`, created_utc: created, label: "", operation, source_file: "", row_count: 2300, ...extra});
+const older = backup("add", "2026-12-09T10:14:51Z", {source_file: "psp di dicembre.xlsx", label: "richiesta 42"});
+const newer = backup("manual", "2026-12-10T08:00:00Z");
+
+const renderPage = () => render(<MemoryRouter><BinTableBackups/></MemoryRouter>);
+
+beforeEach(() => {
+    jest.resetAllMocks();
+    (api.errorMessage as jest.Mock).mockImplementation(() => "boom");
+    (api.fetchInfo as jest.Mock).mockResolvedValue(info);
+    (api.listBackups as jest.Mock).mockResolvedValue([older, newer]);
+});
+
+test("lists the backups newest first with operation, label, source file and rows", async () => {
+    renderPage();
+
+    expect(await screen.findByText("psp di dicembre.xlsx")).toBeInTheDocument();
+    expect(screen.getByText("richiesta 42")).toBeInTheDocument();
+    const operations = screen.getAllByTestId("backup-operation").map((cell) => cell.textContent);
+    expect(operations).toEqual(["manual", "add"]);
+    expect(api.listBackups).toHaveBeenCalledWith(expect.anything(), expect.anything(), "", "");
+});
+
+test("every backup links to the analysis of its restore", async () => {
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    const links = screen.getAllByRole("link", {name: "Ripristina"});
+    expect(links[1]).toHaveAttribute("href", `/bin-table/restore?backup=${encodeURIComponent(older.blob_name)}`);
+});
+
+test("the date filters are sent to the server", async () => {
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    fireEvent.change(screen.getByLabelText("Dal"), {target: {value: "2026-12-01"}});
+    await waitFor(() => expect(api.listBackups).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "2026-12-01", ""));
+    fireEvent.change(screen.getByLabelText("Al"), {target: {value: "2026-12-31"}});
+    await waitFor(() => expect(api.listBackups).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "2026-12-01", "2026-12-31"));
+});
+
+test("a manual backup is taken after the confirmation and the list is reloaded", async () => {
+    (api.createBackup as jest.Mock).mockResolvedValue(backup("manual", "2026-12-11T09:00:00Z"));
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    fireEvent.click(screen.getByText("Backup manuale"));
+    fireEvent.change(await screen.findByLabelText("Etichetta del backup"), {target: {value: "prima del fine settimana"}});
+    fireEvent.click(screen.getByText("Conferma e applica"));
+
+    await waitFor(() => expect(api.createBackup).toHaveBeenCalledWith(expect.anything(), expect.anything(), "prima del fine settimana"));
+    await waitFor(() => expect(api.listBackups).toHaveBeenCalledTimes(2));
+});
+
+test("a failing list shows the error and an empty list says so", async () => {
+    (api.listBackups as jest.Mock).mockRejectedValueOnce(new Error("500"));
+    const {unmount} = renderPage();
+    expect(await screen.findByTestId("bin-table-backups-error")).toHaveTextContent("boom");
+    unmount();
+
+    (api.listBackups as jest.Mock).mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByText(/Nessun backup nel periodo/)).toBeInTheDocument();
+});

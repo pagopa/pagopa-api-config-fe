@@ -57,7 +57,10 @@ export default function BinTable(): React.ReactElement {
 
             <div className="d-flex justify-content-between align-items-center">
                 <h2>BIN Table</h2>
-                <Link to="/bin-table/add" className="btn btn-primary">Analizza file PSP</Link>
+                <div>
+                    <Link to="/bin-table/backups" className="btn btn-outline-secondary mr-2">Backup</Link>
+                    <Link to="/bin-table/add" className="btn btn-primary">Aggiungi file PSP</Link>
+                </div>
             </div>
 
             {error && <Alert variant="danger" data-testid="bin-table-error">{error}</Alert>}
