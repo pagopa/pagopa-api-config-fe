@@ -59,6 +59,7 @@ export default function BinTable(): React.ReactElement {
                 <h2>BIN Table</h2>
                 <div>
                     <Link to="/bin-table/backups" className="btn btn-outline-secondary mr-2">Backup</Link>
+                    <Link to="/bin-table/migrate" className="btn btn-outline-primary mr-2">Migrate ABI</Link>
                     <Link to="/bin-table/add" className="btn btn-primary">Aggiungi file PSP</Link>
                 </div>
             </div>

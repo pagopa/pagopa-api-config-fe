@@ -46,6 +46,7 @@ import CreditorInstitutionView from "../pages/views/CreditorInstitutionsView";
 import BinTable from "../pages/bintable/BinTable";
 import BinTableAdd from "../pages/bintable/BinTableAdd";
 import BinTableBackups from "../pages/bintable/BinTableBackups";
+import BinTableMigrate from "../pages/bintable/BinTableMigrate";
 import BinTableRestore from "../pages/bintable/BinTableRestore";
 import PaymentMedothodsPage from "../pages/paymentmethods/PaymentMethodsPage";
 
@@ -110,6 +111,7 @@ export default class Routes extends React.Component {
 
                                     <Route path="/bin-table" exact component={BinTable}/>
                                     <Route path="/bin-table/add" exact component={BinTableAdd}/>
+                                    <Route path="/bin-table/migrate" exact component={BinTableMigrate}/>
                                     <Route path="/bin-table/backups" exact component={BinTableBackups}/>
                                     <Route path="/bin-table/restore" exact component={BinTableRestore}/>
 
