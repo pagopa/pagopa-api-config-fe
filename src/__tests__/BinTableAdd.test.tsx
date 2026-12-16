@@ -1,5 +1,6 @@
 import React from "react";
 import {fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {MemoryRouter} from "react-router-dom";
 import BinTableAdd from "../pages/bintable/BinTableAdd";
 import * as api from "../util/binTableApi";
 
@@ -15,7 +16,7 @@ jest.mock("@azure/msal-react", () => {
 jest.mock("../util/binTableApi");
 
 const info = {environment: "UAT", table_name: "pagopauweuafmsaissuerrangetable", storage_account: "pagopauafm"};
-const base = {info, accepted: true, update: false, to_insert: [], insert_rows: [], to_delete: [], abis_replaced: [], errors: [], warnings: [], summary_by_code: {}, overlaps: []};
+const base = {info, fingerprint: "fp", accepted: true, update: false, to_insert: [], insert_rows: [], to_delete: [], abis_replaced: [], errors: [], warnings: [], summary_by_code: {}, overlaps: []};
 
 const upload = () => {
     const file = new File(["x"], "psp.xlsx");
@@ -24,29 +25,122 @@ const upload = () => {
     return file;
 };
 
+const renderPage = () => render(<MemoryRouter><BinTableAdd/></MemoryRouter>);
+
+const applied = {applied: true, completed: true, verified: true, written: 1, failed: 0, not_attempted: 0, failures: [], warnings: [],
+    backup: {blob_name: "t/20261209T101451Z_add.csv", created_utc: "2026-12-09T10:14:51Z", label: "", operation: "add", source_file: "psp.xlsx"}};
+const acceptedAnalysis = {
+    ...base,
+    to_insert: [{PartitionKey: "402360", ABI: "07601", LOW_RANGE: "4023600000000000000", HIGH_RANGE: "4023609999999999999"}],
+    insert_rows: [2]
+};
+
 beforeEach(() => {
     jest.resetAllMocks();
     (api.errorMessage as jest.Mock).mockImplementation(() => "boom");
+    (api.isConflict as jest.Mock).mockImplementation((err: any) => err?.response?.status === 409);
 });
 
 test("the analyze button needs a file", () => {
-    render(<BinTableAdd/>);
+    renderPage();
     expect(screen.getByText("Analizza")).toBeDisabled();
 });
 
-test("an accepted file lists the rows to insert and offers no way to apply", async () => {
-    (api.analyzeAdd as jest.Mock).mockResolvedValue({
-        ...base,
-        to_insert: [{PartitionKey: "402360", ABI: "07601", LOW_RANGE: "4023600000000000000", HIGH_RANGE: "4023609999999999999"}],
-        insert_rows: [2]
-    });
-    render(<BinTableAdd/>);
+test("an accepted file lists the rows to insert", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue(acceptedAnalysis);
+    renderPage();
     const file = upload();
 
     expect(await screen.findByText(/File accettato: 1 righe da inserire/)).toBeInTheDocument();
     expect(screen.getByText("4023609999999999999")).toBeInTheDocument();
     expect(api.analyzeAdd).toHaveBeenCalledWith(expect.anything(), expect.anything(), file, false);
-    expect(screen.queryByText(/applica/i)).toBeNull();
+});
+
+test("the page has no environment banner: the environment is named in the confirmation", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue(acceptedAnalysis);
+    renderPage();
+    upload();
+    await screen.findByText(/File accettato/);
+
+    expect(screen.queryByText(/pagopauweuafmsaissuerrangetable/)).toBeNull();
+    fireEvent.click(screen.getByText("Applica"));
+    expect(await screen.findByText(/pagopauweuafmsaissuerrangetable/)).toBeInTheDocument();
+    expect(screen.getByText(/UAT/)).toBeInTheDocument();
+});
+
+test("there is no apply button before the analysis, and a rejected file cannot be applied", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue({...base, accepted: false, errors: [{code: "ADD-E04", message: "bad BIN"}]});
+    renderPage();
+    expect(screen.queryByText("Applica")).toBeNull();
+    upload();
+
+    await screen.findByText(/File rifiutato/);
+    expect(screen.getByText("Applica")).toBeDisabled();
+});
+
+test("confirming applies the same file with the fingerprint of the analysis and the label, then shows the result", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue(acceptedAnalysis);
+    (api.applyAdd as jest.Mock).mockResolvedValue(applied);
+    renderPage();
+    const file = upload();
+    await screen.findByText(/File accettato/);
+
+    fireEvent.click(screen.getByText("Applica"));
+    fireEvent.change(await screen.findByLabelText("Etichetta del backup"), {target: {value: "richiesta PSP"}});
+    fireEvent.click(screen.getByText("Conferma e applica"));
+
+    expect(await screen.findByText(/Applicato: 1 righe scritte/)).toBeInTheDocument();
+    expect(api.applyAdd).toHaveBeenCalledWith(expect.anything(), expect.anything(), file, false, "fp", "richiesta PSP");
+    // a second apply of the same analysis is not possible
+    expect(screen.getByText("Applica")).toBeDisabled();
+});
+
+test("an incomplete apply is shown as a warning with its failures, not as a success", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue(acceptedAnalysis);
+    (api.applyAdd as jest.Mock).mockResolvedValue({...applied, completed: false, verified: false, failed: 1, failures: [{operation: "insert", partition_key: "402360", row_key: "402360", error: "500"}]});
+    renderPage();
+    upload();
+    await screen.findByText(/File accettato/);
+    fireEvent.click(screen.getByText("Applica"));
+    fireEvent.click(await screen.findByText("Conferma e applica"));
+
+    expect(await screen.findByText(/non è stata completata/)).toBeInTheDocument();
+    expect(screen.queryByText(/Applicato:/)).toBeNull();
+});
+
+test("a conflict (409) asks to analyze again and keeps the analysis on screen", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue(acceptedAnalysis);
+    (api.applyAdd as jest.Mock).mockRejectedValue({response: {status: 409}});
+    renderPage();
+    upload();
+    await screen.findByText(/File accettato/);
+    fireEvent.click(screen.getByText("Applica"));
+    fireEvent.click(await screen.findByText("Conferma e applica"));
+
+    expect(await screen.findByText(/La tabella è cambiata dopo l'analisi: rianalizza/)).toBeInTheDocument();
+    expect(screen.getByText(/File accettato/)).toBeInTheDocument();
+});
+
+test("another failure of the apply shows the message of the server", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue(acceptedAnalysis);
+    (api.applyAdd as jest.Mock).mockRejectedValue(new Error("422"));
+    renderPage();
+    upload();
+    await screen.findByText(/File accettato/);
+    fireEvent.click(screen.getByText("Applica"));
+    fireEvent.click(await screen.findByText("Conferma e applica"));
+
+    expect(await screen.findByTestId("bin-table-add-error")).toHaveTextContent("boom");
+});
+
+test("choosing another file or changing the update flag discards the analysis", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue(acceptedAnalysis);
+    renderPage();
+    upload();
+    await screen.findByText(/File accettato/);
+
+    fireEvent.click(screen.getByLabelText(/Sostituisci tutte le righe/));
+    expect(screen.queryByText(/File accettato/)).toBeNull();
 });
 
 test("a rejected file shows every error with its code and row", async () => {
@@ -55,7 +149,7 @@ test("a rejected file shows every error with its code and row", async () => {
         accepted: false,
         errors: [{code: "ADD-E12", row: 3, message: "BIN duplicated"}, {code: "ADD-E03", message: "numeric ABI"}]
     });
-    render(<BinTableAdd/>);
+    renderPage();
     upload();
 
     expect(await screen.findByText(/File rifiutato/)).toBeInTheDocument();
@@ -74,7 +168,7 @@ test("overlaps are drawn as lanes with the conflict zone highlighted", async () 
             conflicts: [{source: "table", partition_key: "402360", abi: "36081", low_range: "4023600000000000000", high_range: "4023605000000000000"}]
         }]
     });
-    render(<BinTableAdd/>);
+    renderPage();
     upload();
 
     expect(await screen.findByTestId("range-lanes")).toBeInTheDocument();
@@ -86,7 +180,7 @@ test("overlaps are drawn as lanes with the conflict zone highlighted", async () 
 
 test("the update flag is sent to the server", async () => {
     (api.analyzeAdd as jest.Mock).mockResolvedValue(base);
-    render(<BinTableAdd/>);
+    renderPage();
     fireEvent.click(screen.getByLabelText(/Sostituisci tutte le righe/));
     upload();
 
@@ -95,7 +189,7 @@ test("the update flag is sent to the server", async () => {
 
 test("a failing call shows the error message", async () => {
     (api.analyzeAdd as jest.Mock).mockRejectedValue(new Error("503"));
-    render(<BinTableAdd/>);
+    renderPage();
     upload();
 
     expect(await screen.findByTestId("bin-table-add-error")).toHaveTextContent("boom");
@@ -104,7 +198,7 @@ test("a failing call shows the error message", async () => {
 test("long lists of findings scroll inside their own area", async () => {
     const errors = Array.from({length: 50}, (_, index) => ({code: "ADD-E08", row: index + 2, message: "too short"}));
     (api.analyzeAdd as jest.Mock).mockResolvedValue({...base, accepted: false, errors});
-    render(<BinTableAdd/>);
+    renderPage();
     upload();
 
     const list = await screen.findByTestId("finding-list");

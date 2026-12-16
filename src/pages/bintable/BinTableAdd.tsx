@@ -2,14 +2,14 @@ import React, {useState} from "react";
 import {Alert, Badge, Breadcrumb, Button, Card, Form, Table} from "react-bootstrap";
 import {useMsal} from "@azure/msal-react";
 import {AddAnalysis} from "../../../generated/api/AddAnalysis";
-import {FindingDto} from "../../../generated/api/FindingDto";
+import {ApplyResult} from "../../../generated/api/ApplyResult";
 import {OverlapDto} from "../../../generated/api/OverlapDto";
 import RangeLanes, {Lane} from "../../components/RangeLanes";
 import {compareDigits, DigitRange} from "../../util/rangeMath";
-import {analyzeAdd, errorMessage} from "../../util/binTableApi";
-
-/** Max height of the lists of an analysis: long outputs scroll inside their own area instead of the whole page. */
-const SCROLL_AREA: React.CSSProperties = {maxHeight: "20rem", overflowY: "auto"};
+import {analyzeAdd, applyAdd, errorMessage, isConflict} from "../../util/binTableApi";
+import ApplyResultPanel from "../../components/ApplyResultPanel";
+import ConfirmApplyModal from "../../components/ConfirmApplyModal";
+import FindingList from "../../components/FindingList";
 
 const fileLane = (overlap: OverlapDto): Lane =>
     ({label: `File · riga ${overlap.row} · BIN ${overlap.bin} · ABI ${overlap.abi}`, low: overlap.low_range, high: overlap.high_range, kind: "file"});
@@ -60,24 +60,18 @@ const OverlapList = ({overlaps}: {overlaps: ReadonlyArray<OverlapDto>}) => (
     </Card>
 );
 
-const FindingList = ({title, findings, variant}: {title: string; findings: ReadonlyArray<FindingDto>; variant: string}) => (
-    findings.length === 0 ? null : (
-        <Alert variant={variant}>
-            <strong>{title} ({findings.length})</strong>
-            <ul className="mb-0 mt-1" style={SCROLL_AREA} data-testid="finding-list">
-                {findings.map((finding, index) => (
-                    <li key={index}>
-                        <Badge variant="secondary" className="mr-1">{finding.code}</Badge>
-                        {finding.row !== undefined && <span>riga {finding.row}: </span>}
-                        {finding.message}
-                    </li>
-                ))}
-            </ul>
-        </Alert>
-    )
-);
+/** What the confirmation tells the user is about to happen. */
+const applySummary = (analysis: AddAnalysis): string => {
+    const deletions = analysis.update ? `, ${analysis.to_delete.length} da eliminare` : "";
+    return `${analysis.to_insert.length} righe da inserire${deletions}.`;
+};
 
-/** Upload a PSP Excel and see what "add" would do. Nothing is written: there is no apply button. */
+const STALE_ANALYSIS = "La tabella è cambiata dopo l'analisi: rianalizza il file prima di applicare.";
+
+/**
+ * Upload a PSP Excel, see what "add" would do (dry-run) and, once the analysis is accepted, apply it
+ * after a confirmation. The server stores a backup before writing.
+ */
 export default function BinTableAdd(): React.ReactElement {
     const {instance, accounts} = useMsal();
     const [file, setFile] = useState<File | undefined>();
@@ -85,14 +79,39 @@ export default function BinTableAdd(): React.ReactElement {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [analysis, setAnalysis] = useState<AddAnalysis | undefined>();
+    const [confirming, setConfirming] = useState(false);
+    const [applying, setApplying] = useState(false);
+    const [result, setResult] = useState<ApplyResult | undefined>();
+
+    // The analysis belongs to one file and one mode: changing either makes it stale.
+    const discardAnalysis = () => {
+        setAnalysis(undefined);
+        setResult(undefined);
+        setError("");
+    };
+
+    const onApply = async (label: string) => {
+        if (!file || !analysis?.fingerprint) {
+            return;
+        }
+        setApplying(true);
+        try {
+            setResult(await applyAdd(instance, accounts[0], file, update, analysis.fingerprint, label));
+            setError("");
+        } catch (err) {
+            setError(isConflict(err) ? STALE_ANALYSIS : errorMessage(err));
+        } finally {
+            setApplying(false);
+            setConfirming(false);
+        }
+    };
 
     const onAnalyze = async () => {
         if (!file) {
             return;
         }
         setBusy(true);
-        setError("");
-        setAnalysis(undefined);
+        discardAnalysis();
         try {
             setAnalysis(await analyzeAdd(instance, accounts[0], file, update));
         } catch (err) {
@@ -106,10 +125,13 @@ export default function BinTableAdd(): React.ReactElement {
         <div className="container-fluid bin-table-add">
             <Breadcrumb>
                 <Breadcrumb.Item href="/bin-table">BIN Table</Breadcrumb.Item>
-                <Breadcrumb.Item active>Analisi file PSP</Breadcrumb.Item>
+                <Breadcrumb.Item active>Aggiungi file PSP</Breadcrumb.Item>
             </Breadcrumb>
-            <h2>Analisi file PSP</h2>
-            <p>Mostra cosa farebbe l&apos;inserimento del file (dry-run): non viene scritto nulla e il file non viene salvato.</p>
+            <h2>Aggiungi file PSP</h2>
+            <p>
+                Prima si analizza il file (dry-run, non viene scritto nulla); se è accettato lo si può applicare.
+                Prima di scrivere viene salvato un backup della tabella e il file non viene conservato.
+            </p>
 
             <Card className="mb-3">
                 <Card.Body>
@@ -118,7 +140,10 @@ export default function BinTableAdd(): React.ReactElement {
                             id="bin-table-file"
                             label="File Excel (.xlsx)"
                             accept=".xlsx"
-                            onChange={(event: React.ChangeEvent<HTMLInputElement>) => setFile(event.target.files?.[0])}
+                            onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+                                setFile(event.target.files?.[0]);
+                                discardAnalysis();
+                            }}
                         />
                     </Form.Group>
                     <Form.Check
@@ -126,7 +151,10 @@ export default function BinTableAdd(): React.ReactElement {
                         id="bin-table-update"
                         label="Sostituisci tutte le righe degli ABI presenti nel file (update)"
                         checked={update}
-                        onChange={(event: React.ChangeEvent<HTMLInputElement>) => setUpdate(event.target.checked)}
+                        onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+                            setUpdate(event.target.checked);
+                            discardAnalysis();
+                        }}
                     />
                     <Button className="mt-3" disabled={!file || busy} onClick={onAnalyze}>
                         {busy ? "Analisi in corso..." : "Analizza"}
@@ -138,13 +166,15 @@ export default function BinTableAdd(): React.ReactElement {
 
             {analysis && (
                 <div data-testid="analysis">
-                    <Alert variant="info">
-                        Ambiente <strong>{analysis.info.environment}</strong> · tabella <code>{analysis.info.table_name}</code>
-                    </Alert>
                     {analysis.accepted
                         ? <Alert variant="success">File accettato: {analysis.to_insert.length} righe da inserire
                             {analysis.update && `, ${analysis.to_delete.length} da eliminare (ABI sostituiti: ${analysis.abis_replaced.join(", ") || "nessuno"})`}</Alert>
                         : <Alert variant="danger"><strong>File rifiutato</strong>: nessuna riga verrebbe scritta</Alert>}
+
+                    <Button className="mb-3" variant="success" disabled={!analysis.accepted || !analysis.fingerprint || applying || result !== undefined} onClick={() => setConfirming(true)}>
+                        Applica
+                    </Button>
+                    {result && <ApplyResultPanel result={result}/>}
 
                     <FindingList title="Errori bloccanti" findings={analysis.errors} variant="danger"/>
                     <FindingList title="Avvisi" findings={analysis.warnings} variant="warning"/>
@@ -168,6 +198,17 @@ export default function BinTableAdd(): React.ReactElement {
                         </div>
                     )}
                 </div>
+            )}
+
+            {analysis && (
+                <ConfirmApplyModal
+                    show={confirming}
+                    info={analysis.info}
+                    summary={applySummary(analysis)}
+                    busy={applying}
+                    onConfirm={onApply}
+                    onCancel={() => setConfirming(false)}
+                />
             )}
         </div>
     );

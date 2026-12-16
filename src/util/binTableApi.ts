@@ -2,6 +2,11 @@ import axios from "axios";
 import {IPublicClientApplication, AccountInfo} from "@azure/msal-browser";
 import {loginRequest} from "../authConfig";
 import {AddAnalysis} from "../../generated/api/AddAnalysis";
+import {ApplyResult} from "../../generated/api/ApplyResult";
+import {BackupDto} from "../../generated/api/BackupDto";
+import {ChangeSetAnalysis} from "../../generated/api/ChangeSetAnalysis";
+import {MigrateAnalysis} from "../../generated/api/MigrateAnalysis";
+import {RestoreAnalysis} from "../../generated/api/RestoreAnalysis";
 import {BinTableInfo} from "../../generated/api/BinTableInfo";
 import {PageInfo} from "../../generated/api/PageInfo";
 import {getConfig} from "./config";
@@ -23,6 +28,16 @@ export interface RowFilters {
 /** Reading the table is quick; analysing a file also reads the whole table and plans, so it gets more time. */
 const READ_TIMEOUT_MS = 15000;
 const ANALYZE_TIMEOUT_MS = 60000;
+/** An apply reads the table, stores the backup, writes in batches and reads again to verify. */
+const APPLY_TIMEOUT_MS = 120000;
+
+/** One manual change of a row (see the BE `ChangeSetRequest`). */
+export interface ChangeOperation {
+    readonly kind: "insert" | "update" | "delete";
+    readonly partition_key?: string;
+    readonly row_key?: string;
+    readonly values?: Readonly<Record<string, string>>;
+}
 
 const baseUrl = (): string => `${getConfig("APICONFIG_HOST") as string}${getConfig("APICONFIG_BASEPATH") as string}/bin-table`;
 
@@ -75,6 +90,133 @@ export const analyzeAdd = async (
     });
     return response.data;
 };
+
+/** Multipart body of an upload; the optional fields are left out when empty. */
+const uploadBody = (file: File, fields: Readonly<Record<string, string>> = {}): FormData => {
+    const data = new FormData();
+    data.append("file", file);
+    Object.entries(fields).filter(([, value]) => value !== "").forEach(([name, value]) => data.append(name, value));
+    return data;
+};
+
+const multipartHeaders = async (instance: IPublicClientApplication, account: AccountInfo) =>
+    ({...(await authHeaders(instance, account)), "Content-Type": "multipart/form-data"});
+
+/** Applies the PSP Excel: the server stores a backup first, then writes. */
+export const applyAdd = async (
+    instance: IPublicClientApplication,
+    account: AccountInfo,
+    file: File,
+    update: boolean,
+    fingerprint: string,
+    label: string
+): Promise<ApplyResult> => {
+    const response = await axios.post<ApplyResult>(`${baseUrl()}/add/apply`, uploadBody(file, {fingerprint, label}), {
+        headers: await multipartHeaders(instance, account),
+        params: {update},
+        timeout: APPLY_TIMEOUT_MS
+    });
+    return response.data;
+};
+
+export const analyzeMigrate = async (instance: IPublicClientApplication, account: AccountInfo, file: File): Promise<MigrateAnalysis> => {
+    const response = await axios.post<MigrateAnalysis>(`${baseUrl()}/migrate/analyze`, uploadBody(file), {
+        headers: await multipartHeaders(instance, account),
+        timeout: ANALYZE_TIMEOUT_MS
+    });
+    return response.data;
+};
+
+export const applyMigrate = async (
+    instance: IPublicClientApplication,
+    account: AccountInfo,
+    file: File,
+    fingerprint: string,
+    label: string
+): Promise<ApplyResult> => {
+    const response = await axios.post<ApplyResult>(`${baseUrl()}/migrate/apply`, uploadBody(file, {fingerprint, label}), {
+        headers: await multipartHeaders(instance, account),
+        timeout: APPLY_TIMEOUT_MS
+    });
+    return response.data;
+};
+
+/** Backups taken in the period (ISO-8601; a date alone covers the whole day). Empty dates are not sent. */
+export const listBackups = async (
+    instance: IPublicClientApplication,
+    account: AccountInfo,
+    from: string,
+    to: string
+): Promise<ReadonlyArray<BackupDto>> => {
+    const params = Object.fromEntries(Object.entries({from, to}).filter(([, value]) => value !== ""));
+    const response = await axios.get<{readonly backups: ReadonlyArray<BackupDto>}>(`${baseUrl()}/backups`, {
+        headers: await authHeaders(instance, account),
+        params,
+        timeout: ANALYZE_TIMEOUT_MS
+    });
+    return response.data.backups;
+};
+
+export const createBackup = async (instance: IPublicClientApplication, account: AccountInfo, label: string): Promise<BackupDto> => {
+    const response = await axios.post<BackupDto>(`${baseUrl()}/backups`, {label}, {
+        headers: await authHeaders(instance, account),
+        timeout: APPLY_TIMEOUT_MS
+    });
+    return response.data;
+};
+
+export const analyzeRestore = async (instance: IPublicClientApplication, account: AccountInfo, backupName: string): Promise<RestoreAnalysis> => {
+    const response = await axios.post<RestoreAnalysis>(`${baseUrl()}/restore/analyze`, {backup_name: backupName}, {
+        headers: await authHeaders(instance, account),
+        timeout: ANALYZE_TIMEOUT_MS
+    });
+    return response.data;
+};
+
+export const applyRestore = async (
+    instance: IPublicClientApplication,
+    account: AccountInfo,
+    backupName: string,
+    fingerprint: string,
+    label: string
+): Promise<ApplyResult> => {
+    const response = await axios.post<ApplyResult>(`${baseUrl()}/restore/apply`, {backup_name: backupName, fingerprint, label}, {
+        headers: await authHeaders(instance, account),
+        timeout: APPLY_TIMEOUT_MS
+    });
+    return response.data;
+};
+
+export const analyzeChanges = async (
+    instance: IPublicClientApplication,
+    account: AccountInfo,
+    operations: ReadonlyArray<ChangeOperation>
+): Promise<ChangeSetAnalysis> => {
+    const response = await axios.post<ChangeSetAnalysis>(`${baseUrl()}/changes/analyze`, {operations}, {
+        headers: await authHeaders(instance, account),
+        timeout: ANALYZE_TIMEOUT_MS
+    });
+    return response.data;
+};
+
+export const applyChanges = async (
+    instance: IPublicClientApplication,
+    account: AccountInfo,
+    operations: ReadonlyArray<ChangeOperation>,
+    fingerprint: string,
+    label: string
+): Promise<ApplyResult> => {
+    const response = await axios.post<ApplyResult>(
+        `${baseUrl()}/changes/apply`,
+        {operations, fingerprint, ...(label === "" ? {} : {label})},
+        {headers: await authHeaders(instance, account), timeout: APPLY_TIMEOUT_MS}
+    );
+    return response.data;
+};
+
+/** The table changed after the analysis (HTTP 409): the analysis must be repeated. */
+export const isConflict = (err: unknown): boolean =>
+    (err as {response?: {status?: number}})?.response?.status === 409;
 
 /** Readable message of a failed call: the ProblemJson detail when the BE sent one. */
 export const errorMessage = (err: unknown): string => {
