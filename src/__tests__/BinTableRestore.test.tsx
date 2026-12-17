@@ -1,5 +1,5 @@
 import React from "react";
-import {fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import BinTableRestore from "../pages/bintable/BinTableRestore";
 import {WRITERS_GROUP_ID} from "../util/permissions";
@@ -50,22 +50,46 @@ test("without a backup in the address it asks to choose one", () => {
     expect(api.analyzeRestore).not.toHaveBeenCalled();
 });
 
-test("analyzes the backup of the address and shows its identity, the counts and the note", async () => {
+test("analyzes the backup of the address and shows its identity as a labelled table, then the counts", async () => {
     renderPage();
 
-    expect(await screen.findByText("NOTE-FROM-SERVER")).toBeInTheDocument();
+    const info = await screen.findByTestId("backup-info");
     expect(api.analyzeRestore).toHaveBeenCalledWith(expect.anything(), expect.anything(), BACKUP);
-    expect(screen.getByText(/richiesta 42/)).toBeInTheDocument();
-    expect(screen.getByText(/psp.xlsx/)).toBeInTheDocument();
+    const cells = within(info).getAllByRole("row").map((tr) => Array.from(tr.querySelectorAll("th,td")).map((cell) => cell.textContent));
+    expect(cells).toEqual([
+        ["File", "20261209T101451Z_add.csv"],
+        ["Operazione", "add"],
+        ["Data (UTC)", "2026-12-09 10:14:51"],
+        ["Etichetta", "richiesta 42"],
+        ["File di origine", "psp.xlsx"],
+        ["Righe", "3"]
+    ]);
     expect(screen.getByTestId("count-insert")).toHaveTextContent("1");
     expect(screen.getByTestId("count-replace")).toHaveTextContent("2");
     expect(screen.getByTestId("count-delete")).toHaveTextContent("1");
     expect(screen.getByTestId("count-unchanged")).toHaveTextContent("7");
 });
 
+test("the explanatory note of the server is not shown", async () => {
+    renderPage();
+    await screen.findByTestId("backup-info");
+
+    expect(screen.queryByText("NOTE-FROM-SERVER")).toBeNull();
+});
+
+test("a backup without label or source file shows only the rows that have a value", async () => {
+    (api.analyzeRestore as jest.Mock).mockResolvedValue({...analysis, backup: {...backup, label: "", source_file: ""}});
+    renderPage();
+
+    const info = await screen.findByTestId("backup-info");
+    expect(within(info).queryByText("Etichetta")).toBeNull();
+    expect(within(info).queryByText("File di origine")).toBeNull();
+    expect(within(info).getByText("Operazione")).toBeInTheDocument();
+});
+
 test("lists the rows of each group in its own scrollable area", async () => {
     renderPage();
-    await screen.findByText("NOTE-FROM-SERVER");
+    await screen.findByTestId("backup-info");
 
     expect(screen.getByTestId("rows-insert")).toHaveTextContent("510000");
     expect(screen.getByTestId("rows-replace")).toHaveTextContent("402361");
@@ -76,7 +100,7 @@ test("lists the rows of each group in its own scrollable area", async () => {
 test("confirming restores with the fingerprint and the label, then shows the result", async () => {
     (api.applyRestore as jest.Mock).mockResolvedValue(applied);
     renderPage();
-    await screen.findByText("NOTE-FROM-SERVER");
+    await screen.findByTestId("backup-info");
 
     fireEvent.click(screen.getByText("Ripristina"));
     fireEvent.change(await screen.findByLabelText("Etichetta del backup"), {target: {value: "rollback"}});
@@ -114,12 +138,12 @@ test("an analysis that fails (missing or corrupted backup) shows the message and
 test("a conflict (409) keeps the analysis and the user can analyze again", async () => {
     (api.applyRestore as jest.Mock).mockRejectedValue({response: {status: 409}});
     renderPage();
-    await screen.findByText("NOTE-FROM-SERVER");
+    await screen.findByTestId("backup-info");
     fireEvent.click(screen.getByText("Ripristina"));
     fireEvent.click(await screen.findByText("Conferma e applica"));
 
     await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith(expect.stringMatching(/La tabella è cambiata dopo l'analisi/)));
-    expect(screen.getByText("NOTE-FROM-SERVER")).toBeInTheDocument();
+    expect(screen.getByTestId("backup-info")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Rianalizza"));
     await waitFor(() => expect(api.analyzeRestore).toHaveBeenCalledTimes(2));
 });
@@ -127,7 +151,7 @@ test("a conflict (409) keeps the analysis and the user can analyze again", async
 test("an apply that stopped halfway is a warning, not a success", async () => {
     (api.applyRestore as jest.Mock).mockResolvedValue({...applied, completed: false, verified: false, failed: 1, failures: [{operation: "upsert", partition_key: "1", row_key: "1", error: "500"}]});
     renderPage();
-    await screen.findByText("NOTE-FROM-SERVER");
+    await screen.findByTestId("backup-info");
     fireEvent.click(screen.getByText("Ripristina"));
     fireEvent.click(await screen.findByText("Conferma e applica"));
 
@@ -138,7 +162,7 @@ test("an apply that stopped halfway is a warning, not a success", async () => {
 test("a reader can analyze a restore but cannot apply it", async () => {
     mockAccounts = mockReader;
     renderPage();
-    await screen.findByText("NOTE-FROM-SERVER");
+    await screen.findByTestId("backup-info");
 
     expect(screen.getByText("Ripristina")).toBeDisabled();
 });

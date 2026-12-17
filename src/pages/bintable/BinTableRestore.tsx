@@ -1,8 +1,9 @@
 import React, {useCallback, useEffect, useState} from "react";
-import {Alert, Breadcrumb, Button, Card} from "react-bootstrap";
+import {Alert, Breadcrumb, Button, Card, Table} from "react-bootstrap";
 import {useMsal} from "@azure/msal-react";
 import {useLocation} from "react-router-dom";
 import {ApplyResult} from "../../../generated/api/ApplyResult";
+import {BackupDto} from "../../../generated/api/BackupDto";
 import {RestoreAnalysis} from "../../../generated/api/RestoreAnalysis";
 import ApplyResultPanel from "../../components/ApplyResultPanel";
 import BinRowsTable, {Cells} from "../../components/BinRowsTable";
@@ -31,6 +32,23 @@ const Group = ({name, kind, rows, hint}: {
         {rows.length > 0 && <BinRowsTable rows={rows} testId={`rows-${kind}`}/>}
     </Card>
 );
+
+type Detail = readonly [label: string, value: string];
+
+/** Label and value of every known property of the backup; the optional ones are left out when empty. */
+const backupDetails = (backup: BackupDto): ReadonlyArray<Detail> => {
+    const optional: ReadonlyArray<Detail> = [
+        ["Etichetta", backup.label],
+        ["File di origine", backup.source_file]
+    ];
+    return [
+        ["File", backupFileName(backup.blob_name)],
+        ["Operazione", backup.operation],
+        ["Data (UTC)", backup.created_utc.replace("T", " ").replace("Z", "")],
+        ...optional.filter(([, value]) => value !== ""),
+        ["Righe", String(backup.row_count)]
+    ];
+};
 
 /**
  * Analysis and apply of a restore. The backup comes from the address (`?backup=`), chosen in the list
@@ -97,13 +115,13 @@ export default function BinTableRestore(): React.ReactElement {
                 <div data-testid="analysis">
                     <Card className="mb-3">
                         <Card.Body>
-                            <div>Backup <code>{backupFileName(analysis.backup.blob_name)}</code></div>
-                            <div>
-                                {analysis.backup.operation} · {analysis.backup.created_utc.replace("T", " ").replace("Z", " UTC")}
-                                {analysis.backup.label && ` · ${analysis.backup.label}`}
-                                {analysis.backup.source_file && ` · file ${analysis.backup.source_file}`}
-                            </div>
-                            <div className="small text-muted mt-2">{analysis.note}</div>
+                            <Table size="sm" borderless className="mb-0" data-testid="backup-info">
+                                <tbody>
+                                {backupDetails(analysis.backup).map(([label, value]) => (
+                                    <tr key={label}><th className="w-25">{label}</th><td>{value}</td></tr>
+                                ))}
+                                </tbody>
+                            </Table>
                         </Card.Body>
                     </Card>
 

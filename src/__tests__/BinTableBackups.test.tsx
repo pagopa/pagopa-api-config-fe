@@ -130,3 +130,46 @@ test("a manual backup raises a success toast", async () => {
 
     await waitFor(() => expect(notify.notifySuccess).toHaveBeenCalledWith("Backup creato."));
 });
+
+/** `count` backups, one per minute, so that the newest is "backup 1". */
+const manyBackups = (count: number) => Array.from({length: count}, (_, index) =>
+    backup("manual", new Date(Date.UTC(2026, 11, 10, 8, count - index)).toISOString().replace(".000", ""), {label: `backup ${count - index}`}));
+
+test("a long list is split in pages of 20, newest first", async () => {
+    (api.listBackups as jest.Mock).mockResolvedValue(manyBackups(45));
+    renderPage();
+
+    await screen.findByText("backup 45");
+    expect(screen.getAllByTestId("backup-operation")).toHaveLength(20);
+    expect(screen.queryByText("backup 25")).toBeNull();
+
+    fireEvent.click(screen.getByText("2"));
+    expect(await screen.findByText("backup 25")).toBeInTheDocument();
+    expect(screen.queryByText("backup 45")).toBeNull();
+
+    fireEvent.click(screen.getByText("3"));
+    await screen.findByText("backup 5");
+    expect(screen.getAllByTestId("backup-operation")).toHaveLength(5);
+    // paging is done on the list already loaded: no new call to the server
+    expect(api.listBackups).toHaveBeenCalledTimes(1);
+});
+
+test("changing a date filter goes back to the first page", async () => {
+    (api.listBackups as jest.Mock).mockResolvedValue(manyBackups(45));
+    renderPage();
+    await screen.findByText("backup 45");
+    fireEvent.click(screen.getByText("2"));
+    await screen.findByText("backup 25");
+
+    fireEvent.change(screen.getByLabelText("Dal"), {target: {value: "2026-12-01"}});
+
+    expect(await screen.findByText("backup 45")).toBeInTheDocument();
+});
+
+test("a short list shows no pages", async () => {
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    expect(screen.queryByText("2")).toBeNull();
+    expect(document.querySelector(".pagination")).toBeNull();
+});

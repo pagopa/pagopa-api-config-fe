@@ -5,11 +5,13 @@ import {useMsal} from "@azure/msal-react";
 import {Link} from "react-router-dom";
 import {BackupDto} from "../../../generated/api/BackupDto";
 import ConfirmApplyModal from "../../components/ConfirmApplyModal";
+import Paginator from "../../components/Paginator";
 import ReadOnlyNotice from "../../components/ReadOnlyNotice";
 import {createBackup, errorMessage, listBackups} from "../../util/binTableApi";
 import {READ_ONLY_HINT, useCanWrite} from "../../util/permissions";
 import {notifyError, notifySuccess} from "../../util/notify";
 
+const PAGE_SIZE = 20;
 const MANUAL_NOTE = "Viene salvata una copia della tabella così com'è adesso: nessuna riga viene modificata.";
 
 /** Backups come newest first: the one a user wants to restore is usually the latest. */
@@ -23,12 +25,15 @@ export default function BinTableBackups(): React.ReactElement {
     const [backups, setBackups] = useState<ReadonlyArray<BackupDto> | undefined>();
     const [from, setFrom] = useState("");
     const [to, setTo] = useState("");
+    const [page, setPage] = useState(0);
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
 
     const load = useCallback(async () => {
         try {
             setBackups(newestFirst(await listBackups(instance, accounts[0], from, to)));
+            // a new list (other dates, or a backup just taken) starts again from the newest
+            setPage(0);
         } catch (err) {
             notifyError(errorMessage(err));
         }
@@ -78,13 +83,13 @@ export default function BinTableBackups(): React.ReactElement {
                               onChange={(event: React.ChangeEvent<HTMLInputElement>) => setTo(event.target.value)}/>
             </Form>
 
-            <div style={{maxHeight: "32rem", overflowY: "auto"}} data-testid="backup-list">
+            <div data-testid="backup-list">
                 <Table hover responsive size="sm">
-                    <thead className="bg-white" style={{position: "sticky", top: 0}}>
+                    <thead>
                     <tr><th>Data (UTC)</th><th>Operazione</th><th>Etichetta</th><th>File di origine</th><th>Righe</th><th/></tr>
                     </thead>
                     <tbody>
-                    {backups?.map((backup, index) => (
+                    {backups?.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((backup, index) => (
                         <tr key={backup.blob_name}>
                             <td>{backup.created_utc.replace("T", " ").replace("Z", "")}</td>
                             <td data-testid="backup-operation">{backup.operation}</td>
@@ -105,6 +110,17 @@ export default function BinTableBackups(): React.ReactElement {
                     </tbody>
                 </Table>
             </div>
+            {backups && backups.length > PAGE_SIZE && (
+                <Paginator
+                    pageInfo={{
+                        page,
+                        limit: PAGE_SIZE,
+                        items_found: Math.min(PAGE_SIZE, backups.length - page * PAGE_SIZE),
+                        total_items: backups.length,
+                        total_pages: Math.ceil(backups.length / PAGE_SIZE)
+                    }}
+                    onPageChanged={setPage}/>
+            )}
             {backups && backups.length === 0 && <p className="text-muted">Nessun backup nel periodo</p>}
 
             <ConfirmApplyModal
