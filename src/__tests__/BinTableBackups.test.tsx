@@ -26,6 +26,13 @@ const backup = (operation: string, created: string, extra: Record<string, unknow
 const older = backup("add", "2026-12-09T10:14:51Z", {source_file: "psp di dicembre.xlsx", label: "richiesta 42"});
 const newer = backup("manual", "2026-12-10T08:00:00Z");
 
+/** A page of the server answer: the backups are already newest first. */
+const pageOf = (backups: ReadonlyArray<unknown>, extra: {page?: number; total?: number; limit?: number} = {}) => {
+    const limit = extra.limit ?? 20;
+    const total = extra.total ?? backups.length;
+    return {backups, page_info: {page: extra.page ?? 0, limit, items_found: backups.length, total_items: total, total_pages: Math.ceil(total / limit)}};
+};
+
 const renderPage = () => render(<MemoryRouter><BinTableBackups/></MemoryRouter>);
 
 beforeEach(() => {
@@ -33,17 +40,17 @@ beforeEach(() => {
     jest.resetAllMocks();
     (api.errorMessage as jest.Mock).mockImplementation(() => "boom");
     (api.fetchInfo as jest.Mock).mockResolvedValue(info);
-    (api.listBackups as jest.Mock).mockResolvedValue([older, newer]);
+    (api.listBackups as jest.Mock).mockResolvedValue(pageOf([newer, older]));
 });
 
-test("lists the backups newest first with operation, label, source file and rows", async () => {
+test("lists the backups as the server sends them, newest first, with operation, label, source file and rows", async () => {
     renderPage();
 
     expect(await screen.findByText("psp di dicembre.xlsx")).toBeInTheDocument();
     expect(screen.getByText("richiesta 42")).toBeInTheDocument();
     const operations = screen.getAllByTestId("backup-operation").map((cell) => cell.textContent);
     expect(operations).toEqual(["manual", "add"]);
-    expect(api.listBackups).toHaveBeenCalledWith(expect.anything(), expect.anything(), "", "");
+    expect(api.listBackups).toHaveBeenCalledWith(expect.anything(), expect.anything(), "", "", 0, 20);
 });
 
 test("every backup links to the analysis of its restore", async () => {
@@ -59,9 +66,9 @@ test("the date filters are sent to the server", async () => {
     await screen.findByText("psp di dicembre.xlsx");
 
     fireEvent.change(screen.getByLabelText("Dal"), {target: {value: "2026-12-01"}});
-    await waitFor(() => expect(api.listBackups).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "2026-12-01", ""));
+    await waitFor(() => expect(api.listBackups).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "2026-12-01", "", 0, 20));
     fireEvent.change(screen.getByLabelText("Al"), {target: {value: "2026-12-31"}});
-    await waitFor(() => expect(api.listBackups).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "2026-12-01", "2026-12-31"));
+    await waitFor(() => expect(api.listBackups).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "2026-12-01", "2026-12-31", 0, 20));
 });
 
 test("a manual backup is taken after the confirmation and the list is reloaded", async () => {
@@ -84,7 +91,7 @@ test("a failing list shows the error and an empty list says so", async () => {
     expect(screen.queryByTestId("bin-table-backups-error")).toBeNull();
     unmount();
 
-    (api.listBackups as jest.Mock).mockResolvedValue([]);
+    (api.listBackups as jest.Mock).mockResolvedValue(pageOf([]));
     renderPage();
     expect(await screen.findByText(/Nessun backup nel periodo/)).toBeInTheDocument();
 });
@@ -131,45 +138,125 @@ test("a manual backup raises a success toast", async () => {
     await waitFor(() => expect(notify.notifySuccess).toHaveBeenCalledWith("Backup creato."));
 });
 
-/** `count` backups, one per minute, so that the newest is "backup 1". */
-const manyBackups = (count: number) => Array.from({length: count}, (_, index) =>
-    backup("manual", new Date(Date.UTC(2026, 11, 10, 8, count - index)).toISOString().replace(".000", ""), {label: `backup ${count - index}`}));
+// ---- pages (done by the server) -----------------------------------------------------------
 
-test("a long list is split in pages of 20, newest first", async () => {
-    (api.listBackups as jest.Mock).mockResolvedValue(manyBackups(45));
-    renderPage();
-
-    await screen.findByText("backup 45");
-    expect(screen.getAllByTestId("backup-operation")).toHaveLength(20);
-    expect(screen.queryByText("backup 25")).toBeNull();
-
-    fireEvent.click(screen.getByText("2"));
-    expect(await screen.findByText("backup 25")).toBeInTheDocument();
-    expect(screen.queryByText("backup 45")).toBeNull();
-
-    fireEvent.click(screen.getByText("3"));
-    await screen.findByText("backup 5");
-    expect(screen.getAllByTestId("backup-operation")).toHaveLength(5);
-    // paging is done on the list already loaded: no new call to the server
-    expect(api.listBackups).toHaveBeenCalledTimes(1);
-});
-
-test("changing a date filter goes back to the first page", async () => {
-    (api.listBackups as jest.Mock).mockResolvedValue(manyBackups(45));
-    renderPage();
-    await screen.findByText("backup 45");
-    fireEvent.click(screen.getByText("2"));
-    await screen.findByText("backup 25");
-
-    fireEvent.change(screen.getByLabelText("Dal"), {target: {value: "2026-12-01"}});
-
-    expect(await screen.findByText("backup 45")).toBeInTheDocument();
-});
-
-test("a short list shows no pages", async () => {
+test("a long list shows the pages of the server and asks for the page that is clicked", async () => {
+    (api.listBackups as jest.Mock).mockResolvedValue(pageOf([newer, older], {total: 45}));
     renderPage();
     await screen.findByText("psp di dicembre.xlsx");
 
-    expect(screen.queryByText("2")).toBeNull();
+    (api.listBackups as jest.Mock).mockResolvedValue(pageOf([older], {page: 1, total: 45}));
+    fireEvent.click(screen.getByText("2"));
+
+    await waitFor(() => expect(api.listBackups).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "", "", 1, 20));
+});
+
+test("changing a date filter asks again for the first page", async () => {
+    (api.listBackups as jest.Mock).mockResolvedValue(pageOf([newer, older], {total: 45}));
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+    fireEvent.click(screen.getByText("2"));
+    await waitFor(() => expect(api.listBackups).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "", "", 1, 20));
+
+    fireEvent.change(screen.getByLabelText("Dal"), {target: {value: "2026-12-01"}});
+
+    await waitFor(() => expect(api.listBackups).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "2026-12-01", "", 0, 20));
+});
+
+test("a list that fits in one page shows no pages", async () => {
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
     expect(document.querySelector(".pagination")).toBeNull();
+});
+
+// ---- delete -------------------------------------------------------------------------------
+
+const deleteIcon = (index: number) => screen.getAllByLabelText("Elimina")[index];
+
+test("every backup has a delete icon next to the restore one", async () => {
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    expect(screen.getAllByLabelText("Elimina")).toHaveLength(2);
+    expect(deleteIcon(0).querySelector("svg") ?? deleteIcon(0)).toBeTruthy();
+});
+
+test("deleting asks for a confirmation that names the backup and does nothing until it is given", async () => {
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    fireEvent.click(deleteIcon(1));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("20261209T101451Z_add.csv");
+    expect(dialog).toHaveTextContent(/non può essere annullata/i);
+    expect(api.deleteBackup).not.toHaveBeenCalled();
+});
+
+test("cancelling the confirmation keeps the backup", async () => {
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+    fireEvent.click(deleteIcon(1));
+    await screen.findByRole("dialog");
+
+    fireEvent.click(screen.getByText("Annulla"));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.deleteBackup).not.toHaveBeenCalled();
+});
+
+test("confirming deletes the file, shows a success toast and reloads the same page", async () => {
+    (api.deleteBackup as jest.Mock).mockResolvedValue(undefined);
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    fireEvent.click(deleteIcon(1));
+    fireEvent.click(await screen.findByText("Elimina backup"));
+
+    await waitFor(() => expect(api.deleteBackup).toHaveBeenCalledWith(expect.anything(), expect.anything(), "20261209T101451Z_add.csv"));
+    await waitFor(() => expect(notify.notifySuccess).toHaveBeenCalledWith("Backup eliminato."));
+    await waitFor(() => expect(api.listBackups).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("deleting the last backup of the last page goes back one page", async () => {
+    (api.listBackups as jest.Mock).mockResolvedValue(pageOf([newer], {total: 21}));
+    (api.deleteBackup as jest.Mock).mockResolvedValue(undefined);
+    renderPage();
+    await screen.findByText("2");
+    (api.listBackups as jest.Mock).mockResolvedValue(pageOf([older], {page: 1, total: 21}));
+    fireEvent.click(screen.getByText("2"));
+    await screen.findByText("psp di dicembre.xlsx");
+
+    // the server now has 20 backups: page 1 is gone
+    (api.listBackups as jest.Mock).mockResolvedValueOnce(pageOf([], {page: 1, total: 20}));
+    (api.listBackups as jest.Mock).mockResolvedValue(pageOf([newer], {page: 0, total: 20}));
+    fireEvent.click(deleteIcon(0));
+    fireEvent.click(await screen.findByText("Elimina backup"));
+
+    await waitFor(() => expect(api.listBackups).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "", "", 0, 20));
+});
+
+test("a failed delete shows the error and no success toast", async () => {
+    (api.deleteBackup as jest.Mock).mockRejectedValue(new Error("404"));
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    fireEvent.click(deleteIcon(0));
+    fireEvent.click(await screen.findByText("Elimina backup"));
+
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith("boom"));
+    expect(notify.notifySuccess).not.toHaveBeenCalled();
+});
+
+test("a reader cannot delete: the icon is disabled and opens nothing", async () => {
+    mockAccounts = mockReader;
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    expect(deleteIcon(0)).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(deleteIcon(0));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.deleteBackup).not.toHaveBeenCalled();
 });

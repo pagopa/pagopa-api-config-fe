@@ -55,16 +55,28 @@ test("migrate analyze and apply post the CSV", async () => {
     expect(config.timeout).toBe(APPLY_TIMEOUT);
 });
 
-test("listBackups sends only the dates that are set; createBackup posts the label", async () => {
-    await api.listBackups(instance, account, "2026-12-01", "");
+test("listBackups sends only the dates that are set, with the page and the limit; createBackup posts the label", async () => {
+    mocked.get.mockResolvedValue({data: {backups: [], page_info: {page: 1}}});
+    const result = await api.listBackups(instance, account, "2026-12-01", "", 1, 20);
     const [getUrl, getConfig] = (mocked.get as jest.Mock).mock.calls[0];
     expect(getUrl).toBe("http://host/base/bin-table/backups");
-    expect(getConfig.params).toEqual({from: "2026-12-01"});
+    expect(getConfig.params).toEqual({from: "2026-12-01", page: 1, limit: 20});
+    expect(result).toEqual({backups: [], page_info: {page: 1}});
 
     await api.createBackup(instance, account, "before the PSP file");
     const post = callOf(mocked.post as jest.Mock);
     expect(post.url).toBe("http://host/base/bin-table/backups");
     expect(post.body).toEqual({label: "before the PSP file"});
+});
+
+test("deleteBackup sends a DELETE for the file name, encoded", async () => {
+    mocked.delete.mockResolvedValue({status: 204});
+
+    await api.deleteBackup(instance, account, "20261209T101451Z_row-edit.csv");
+
+    const [url, config] = (mocked.delete as jest.Mock).mock.calls[0];
+    expect(url).toBe("http://host/base/bin-table/backups/20261209T101451Z_row-edit.csv");
+    expect(config.headers.Authorization).toBe("Bearer tok");
 });
 
 test("restore analyze and apply post JSON", async () => {

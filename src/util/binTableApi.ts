@@ -4,6 +4,7 @@ import {loginRequest} from "../authConfig";
 import {AddAnalysis} from "../../generated/api/AddAnalysis";
 import {ApplyResult} from "../../generated/api/ApplyResult";
 import {BackupDto} from "../../generated/api/BackupDto";
+import {BackupList} from "../../generated/api/BackupList";
 import {ChangeSetAnalysis} from "../../generated/api/ChangeSetAnalysis";
 import {MigrateAnalysis} from "../../generated/api/MigrateAnalysis";
 import {RestoreAnalysis} from "../../generated/api/RestoreAnalysis";
@@ -141,20 +142,33 @@ export const applyMigrate = async (
     return response.data;
 };
 
-/** Backups taken in the period (ISO-8601; a date alone covers the whole day). Empty dates are not sent. */
+/**
+ * One page of the backups taken in the period, newest first (ISO-8601; a date alone covers the whole
+ * day). Empty dates are not sent. The server cuts the pages, `page` starts from 0.
+ */
 export const listBackups = async (
     instance: IPublicClientApplication,
     account: AccountInfo,
     from: string,
-    to: string
-): Promise<ReadonlyArray<BackupDto>> => {
-    const params = Object.fromEntries(Object.entries({from, to}).filter(([, value]) => value !== ""));
-    const response = await axios.get<{readonly backups: ReadonlyArray<BackupDto>}>(`${baseUrl()}/backups`, {
+    to: string,
+    page: number,
+    limit: number
+): Promise<BackupList> => {
+    const dates = Object.fromEntries(Object.entries({from, to}).filter(([, value]) => value !== ""));
+    const response = await axios.get<BackupList>(`${baseUrl()}/backups`, {
         headers: await authHeaders(instance, account),
-        params,
+        params: {...dates, page, limit},
         timeout: ANALYZE_TIMEOUT_MS
     });
-    return response.data.backups;
+    return response.data;
+};
+
+/** Deletes one backup for good. `fileName` is the part after the table: `yyyyMMddTHHmmssZ_operation.csv`. */
+export const deleteBackup = async (instance: IPublicClientApplication, account: AccountInfo, fileName: string): Promise<void> => {
+    await axios.delete(`${baseUrl()}/backups/${encodeURIComponent(fileName)}`, {
+        headers: await authHeaders(instance, account),
+        timeout: ANALYZE_TIMEOUT_MS
+    });
 };
 
 export const createBackup = async (instance: IPublicClientApplication, account: AccountInfo, label: string): Promise<BackupDto> => {
