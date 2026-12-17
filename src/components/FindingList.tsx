@@ -1,30 +1,37 @@
 import React from "react";
-import {Alert, Badge} from "react-bootstrap";
+import {Badge, Card} from "react-bootstrap";
 import {FindingDto} from "../../generated/api/FindingDto";
+import {familiesOf} from "../util/checkCodes";
+import CodeLegend from "./CodeLegend";
 
-/** Max height of the lists of an analysis: long outputs scroll inside their own area instead of the whole page. */
-const SCROLL_AREA: React.CSSProperties = {maxHeight: "20rem", overflowY: "auto"};
+/** Every list has the same height, so errors and warnings line up and long outputs scroll in their own area. */
+const LIST_HEIGHT = "14rem";
 
-/** Errors or warnings of an analysis, one line each with its check code and, when known, the row it refers to. */
-export default function FindingList({title, findings, variant, rowLabel = "riga"}: {
+/**
+ * Errors or warnings of an analysis as a plain scrollable list, one line each with its check code and,
+ * when known, the row it refers to. The question mark explains the codes of the list.
+ */
+export default function FindingList({title, findings, rowLabel = "riga"}: {
     readonly title: string;
     readonly findings: ReadonlyArray<FindingDto>;
-    readonly variant: string;
     /** What the row number of a finding counts: lines of a file, or the operations of a set of changes. */
     readonly rowLabel?: string;
 }): React.ReactElement | null {
     return findings.length === 0 ? null : (
-        <Alert variant={variant}>
-            <strong>{title} ({findings.length})</strong>
-            <ul className="mb-0 mt-1" style={SCROLL_AREA} data-testid="finding-list">
+        <Card className="mb-3">
+            <Card.Header className="d-flex align-items-center">
+                <strong>{title} ({findings.length})</strong>
+                <CodeLegend families={familiesOf(findings.map((finding) => finding.code ?? ""))}/>
+            </Card.Header>
+            <ul className="mb-0 py-2 pl-4 pr-2" style={{height: LIST_HEIGHT, overflowY: "auto"}} data-testid="finding-list">
                 {findings.map((finding, index) => (
                     <li key={index}>
-                        <Badge variant="secondary" className="mr-1">{finding.code}</Badge>
+                        {finding.code && <Badge variant="light" className="border mr-1">{finding.code}</Badge>}
                         {finding.row !== undefined && <span>{rowLabel} {finding.row}: </span>}
                         {finding.message}
                     </li>
                 ))}
             </ul>
-        </Alert>
+        </Card>
     );
 }

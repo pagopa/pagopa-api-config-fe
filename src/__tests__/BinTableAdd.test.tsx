@@ -2,17 +2,20 @@ import React from "react";
 import {fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import BinTableAdd from "../pages/bintable/BinTableAdd";
+import {WRITERS_GROUP_ID} from "../util/permissions";
 import * as api from "../util/binTableApi";
 
 /**
  * @jest-environment jsdom
  */
 
-// stable references: a new accounts array on every render would re-trigger the page effects forever
-jest.mock("@azure/msal-react", () => {
-    const msal = {instance: {}, accounts: [{}]};
-    return {useMsal: () => msal};
-});
+// stable references: new accounts or instance objects on every render would re-trigger the page effects forever
+const mockInstance = {};
+const mockWriter = [{idTokenClaims: {groups: [WRITERS_GROUP_ID]}}];
+const mockReader = [{idTokenClaims: {groups: ["some-other-group"]}}];
+// eslint-disable-next-line functional/no-let
+let mockAccounts = mockWriter;
+jest.mock("@azure/msal-react", () => ({useMsal: () => ({instance: mockInstance, accounts: mockAccounts})}));
 jest.mock("../util/binTableApi");
 
 const info = {environment: "UAT", table_name: "pagopauweuafmsaissuerrangetable", storage_account: "pagopauafm"};
@@ -36,6 +39,7 @@ const acceptedAnalysis = {
 };
 
 beforeEach(() => {
+    mockAccounts = mockWriter;
     jest.resetAllMocks();
     (api.errorMessage as jest.Mock).mockImplementation(() => "boom");
     (api.isConflict as jest.Mock).mockImplementation((err: any) => err?.response?.status === 409);
@@ -56,7 +60,7 @@ test("an accepted file lists the rows to insert", async () => {
     expect(api.analyzeAdd).toHaveBeenCalledWith(expect.anything(), expect.anything(), file, false);
 });
 
-test("the page has no environment banner: the environment is named in the confirmation", async () => {
+test("neither the page nor the confirmation name the environment or the table", async () => {
     (api.analyzeAdd as jest.Mock).mockResolvedValue(acceptedAnalysis);
     renderPage();
     upload();
@@ -64,8 +68,9 @@ test("the page has no environment banner: the environment is named in the confir
 
     expect(screen.queryByText(/pagopauweuafmsaissuerrangetable/)).toBeNull();
     fireEvent.click(screen.getByText("Applica"));
-    expect(await screen.findByText(/pagopauweuafmsaissuerrangetable/)).toBeInTheDocument();
-    expect(screen.getByText(/UAT/)).toBeInTheDocument();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByText(/pagopauweuafmsaissuerrangetable/)).toBeNull();
+    expect(screen.queryByText(/UAT/)).toBeNull();
 });
 
 test("there is no apply button before the analysis, and a rejected file cannot be applied", async () => {
@@ -204,4 +209,31 @@ test("long lists of findings scroll inside their own area", async () => {
     const list = await screen.findByTestId("finding-list");
     expect(list.children).toHaveLength(50);
     expect(list).toHaveStyle("overflow-y: auto");
+});
+
+test("analyze and apply share the same style, analyze has a magnifier and a disabled apply is faded and not clickable", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue({...base, accepted: false, errors: [{code: "ADD-E04", message: "bad BIN"}]});
+    renderPage();
+    expect(screen.getByText("Analizza")).toHaveClass("btn-primary");
+    expect(screen.getByText("Analizza").querySelector("svg")).not.toBeNull();
+    upload();
+    await screen.findByText(/File rifiutato/);
+
+    expect(screen.getByText("Applica")).toHaveClass("btn-primary");
+    expect(screen.getByText("Applica")).toBeDisabled();
+});
+
+test("the page is called Carica File like the button that leads to it", () => {
+    renderPage();
+    expect(screen.getByRole("heading", {name: "Carica File"})).toBeInTheDocument();
+});
+
+test("a reader can analyze a file but cannot apply it", async () => {
+    mockAccounts = mockReader;
+    (api.analyzeAdd as jest.Mock).mockResolvedValue(acceptedAnalysis);
+    renderPage();
+    upload();
+
+    expect(await screen.findByText(/File accettato/)).toBeInTheDocument();
+    expect(screen.getByText("Applica")).toBeDisabled();
 });

@@ -1,24 +1,25 @@
 import React from "react";
-import {fireEvent, render, screen} from "@testing-library/react";
+import {fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import ConfirmApplyModal from "../components/ConfirmApplyModal";
 import ApplyResultPanel from "../components/ApplyResultPanel";
 import FindingList from "../components/FindingList";
+import CodeLegend from "../components/CodeLegend";
+import {CHECK_FAMILIES} from "../util/checkCodes";
 
 /**
  * @jest-environment jsdom
  */
 
-const info = {environment: "PROD", table_name: "pagopapweuafmsaissuerrangetable", storage_account: "pagopapafm"};
 const backup = {blob_name: "t/20261209T101451Z_add.csv", created_utc: "2026-12-09T10:14:51Z", label: "", operation: "add", source_file: "psp.xlsx", row_count: 2300};
 const result = {applied: true, completed: true, verified: true, written: 3, failed: 0, not_attempted: 0, failures: [], warnings: [], backup};
 
-test("the modal names the environment and the table and sends the label on confirm", () => {
+test("the modal says nothing about the environment and sends the label on confirm", () => {
     const onConfirm = jest.fn();
-    render(<ConfirmApplyModal show info={info} summary="3 righe da inserire" busy={false} onConfirm={onConfirm} onCancel={jest.fn()}/>);
+    render(<ConfirmApplyModal show summary="3 righe da inserire" busy={false} onConfirm={onConfirm} onCancel={jest.fn()}/>);
 
-    expect(screen.getByText(/PROD/)).toBeInTheDocument();
-    expect(screen.getByText(/pagopapweuafmsaissuerrangetable/)).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(/ambiente|tabella pago|weuafm/i);
+    expect(screen.getByText("Conferma e applica")).toHaveClass("btn-primary");
     expect(screen.getByText("3 righe da inserire")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Etichetta del backup"), {target: {value: "dopo la richiesta PSP"}});
     fireEvent.click(screen.getByText("Conferma e applica"));
@@ -28,18 +29,18 @@ test("the modal names the environment and the table and sends the label on confi
 
 test("the modal can be cancelled, but neither confirmed nor cancelled while busy", () => {
     const onCancel = jest.fn();
-    const {unmount} = render(<ConfirmApplyModal show info={info} summary="x" busy={false} onConfirm={jest.fn()} onCancel={onCancel}/>);
+    const {unmount} = render(<ConfirmApplyModal show summary="x" busy={false} onConfirm={jest.fn()} onCancel={onCancel}/>);
     fireEvent.click(screen.getByText("Annulla"));
     expect(onCancel).toHaveBeenCalled();
     unmount();
 
-    render(<ConfirmApplyModal show info={info} summary="x" busy onConfirm={jest.fn()} onCancel={onCancel}/>);
+    render(<ConfirmApplyModal show summary="x" busy onConfirm={jest.fn()} onCancel={onCancel}/>);
     expect(screen.getByText(/Applicazione in corso/)).toBeDisabled();
     expect(screen.getByText("Annulla")).toBeDisabled();
 });
 
 test("the modal limits the label to 200 characters", () => {
-    render(<ConfirmApplyModal show info={info} summary="x" busy={false} onConfirm={jest.fn()} onCancel={jest.fn()}/>);
+    render(<ConfirmApplyModal show summary="x" busy={false} onConfirm={jest.fn()} onCancel={jest.fn()}/>);
     expect(screen.getByLabelText("Etichetta del backup")).toHaveAttribute("maxLength", "200");
 });
 
@@ -67,10 +68,76 @@ test("an incomplete result lists every failure and points to the backups", () =>
 });
 
 test("the finding list shows code, row and message and nothing when empty", () => {
-    const {container, rerender} = render(<FindingList title="Avvisi" variant="warning" findings={[{code: "ADD-W02", row: 4, message: "overlap"}]}/>);
+    const {container, rerender} = render(<FindingList title="Avvisi" findings={[{code: "ADD-W02", row: 4, message: "overlap"}]}/>);
     expect(screen.getByText("ADD-W02")).toBeInTheDocument();
     expect(screen.getByText(/riga 4/)).toBeInTheDocument();
 
-    rerender(<FindingList title="Avvisi" variant="warning" findings={[]}/>);
+    rerender(<FindingList title="Avvisi" findings={[]}/>);
     expect(container).toBeEmptyDOMElement();
+});
+
+test("the finding lists are plain scrollable lists of the same height, with no colored alert", () => {
+    const {container} = render(
+        <>
+            <FindingList title="Errori bloccanti" findings={[{code: "ADD-E08", row: 2, message: "too short"}]}/>
+            <FindingList title="Avvisi" findings={[{code: "ADD-W01", row: 3, message: "category"}]}/>
+        </>
+    );
+
+    expect(container.querySelector(".alert")).toBeNull();
+    const lists = screen.getAllByTestId("finding-list");
+    expect(lists).toHaveLength(2);
+    lists.forEach((list) => {
+        expect(list).toHaveStyle("overflow-y: auto");
+        expect(list).toHaveStyle("height: 14rem");
+    });
+});
+
+test("the question mark above a list opens the meaning of the codes of that list", () => {
+    render(<FindingList title="Errori bloccanti" findings={[{code: "ADD-E08", row: 2, message: "too short"}]}/>);
+
+    fireEvent.click(screen.getByLabelText("Significato dei codici"));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("ADD-E08");
+    expect(dialog).toHaveTextContent("19 caratteri");
+    expect(dialog).toHaveTextContent("ADD-W02");
+    // only the family of the codes in the list
+    expect(dialog).not.toHaveTextContent("MIG-E01");
+});
+
+test("a list with codes of two families explains both", () => {
+    render(<FindingList title="Avvisi" findings={[{code: "ADD-W01", row: 1, message: "x"}, {code: "ROW-W03", row: 2, message: "y"}]}/>);
+
+    fireEvent.click(screen.getByLabelText("Significato dei codici"));
+
+    expect(screen.getByRole("dialog")).toHaveTextContent("ADD-W01");
+    expect(screen.getByRole("dialog")).toHaveTextContent("ROW-W03");
+});
+
+test("the legend tells blocking errors from warnings and closes", async () => {
+    render(<CodeLegend families={["MIG"]}/>);
+    fireEvent.click(screen.getByLabelText("Significato dei codici"));
+
+    const row = screen.getByText("MIG-E03").closest("tr") as HTMLElement;
+    expect(row).toHaveTextContent("Errore bloccante");
+    expect((screen.getByText("MIG-W01").closest("tr") as HTMLElement)).toHaveTextContent("Avviso");
+
+    fireEvent.click(screen.getByText("Chiudi"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("every family of the catalog has errors and warnings with a description", () => {
+    expect([...Object.keys(CHECK_FAMILIES)].sort()).toEqual(["ADD", "MIG", "ROW", "RST"]);
+    Object.values(CHECK_FAMILIES).flatMap((family) => family.checks).forEach((check) => {
+        expect(check.description.length).toBeGreaterThan(10);
+        expect(check.code).toMatch(/^[A-Z]{3}-[EW][0-9]{2}$/);
+    });
+});
+
+test("the backup shows its file name without the folder, which is the name of the table", () => {
+    render(<ApplyResultPanel result={{...result, backup: {...backup, blob_name: "pagopadweuafmsaissuerrangetable/20261209T101451Z_add.csv"}}}/>);
+
+    expect(screen.getByText("20261209T101451Z_add.csv")).toBeInTheDocument();
+    expect(screen.queryByText(/weuafm/)).toBeNull();
 });

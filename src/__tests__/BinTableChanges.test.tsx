@@ -4,16 +4,20 @@ import {MemoryRouter} from "react-router-dom";
 import BinTableChanges from "../pages/bintable/BinTableChanges";
 import {ChangeBasketProvider, useChangeBasket} from "../util/ChangeBasket";
 import {ChangeOperation} from "../util/binTableApi";
+import {WRITERS_GROUP_ID} from "../util/permissions";
 import * as api from "../util/binTableApi";
 
 /**
  * @jest-environment jsdom
  */
 
-jest.mock("@azure/msal-react", () => {
-    const msal = {instance: {}, accounts: [{}]};
-    return {useMsal: () => msal};
-});
+// stable references: new accounts or instance objects on every render would re-trigger the page effects forever
+const mockInstance = {};
+const mockWriter = [{idTokenClaims: {groups: [WRITERS_GROUP_ID]}}];
+const mockReader = [{idTokenClaims: {groups: ["some-other-group"]}}];
+// eslint-disable-next-line functional/no-let
+let mockAccounts = mockWriter;
+jest.mock("@azure/msal-react", () => ({useMsal: () => ({instance: mockInstance, accounts: mockAccounts})}));
 jest.mock("../util/binTableApi");
 
 const info = {environment: "UAT", table_name: "pagopauweuafmsaissuerrangetable", storage_account: "pagopauafm"};
@@ -40,6 +44,7 @@ const renderPage = (operations: ReadonlyArray<ChangeOperation> = [updateOp, dele
     render(<MemoryRouter><ChangeBasketProvider><Seed operations={operations}/><BinTableChanges/></ChangeBasketProvider></MemoryRouter>);
 
 beforeEach(() => {
+    mockAccounts = mockWriter;
     jest.resetAllMocks();
     (api.errorMessage as jest.Mock).mockImplementation(() => "boom");
     (api.isConflict as jest.Mock).mockImplementation((err: any) => err?.response?.status === 409);
@@ -180,4 +185,14 @@ test("a conflict (409) asks to analyze again and the user can", async () => {
     expect(screen.getByTestId("change-list")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Rianalizza"));
     await waitFor(() => expect(api.analyzeChanges).toHaveBeenCalledTimes(2));
+});
+
+test("a reader can analyze the queued operations but cannot apply them", async () => {
+    mockAccounts = mockReader;
+    (api.analyzeChanges as jest.Mock).mockResolvedValue({...base, changes: twoChanges});
+    renderPage();
+    fireEvent.click(screen.getByText("Analizza"));
+
+    await screen.findByTestId("change-list");
+    expect(screen.getByText("Applica")).toBeDisabled();
 });

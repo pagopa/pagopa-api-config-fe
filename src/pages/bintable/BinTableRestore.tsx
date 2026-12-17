@@ -7,8 +7,11 @@ import {RestoreAnalysis} from "../../../generated/api/RestoreAnalysis";
 import ApplyResultPanel from "../../components/ApplyResultPanel";
 import BinRowsTable, {Cells} from "../../components/BinRowsTable";
 import ConfirmApplyModal from "../../components/ConfirmApplyModal";
+import ReadOnlyNotice from "../../components/ReadOnlyNotice";
 import FindingList from "../../components/FindingList";
+import {backupFileName} from "../../util/backupName";
 import {analyzeRestore, applyRestore, errorMessage, isConflict} from "../../util/binTableApi";
+import {READ_ONLY_HINT, useCanWrite} from "../../util/permissions";
 
 const STALE_ANALYSIS = "La tabella è cambiata dopo l'analisi: rianalizza il backup prima di ripristinare.";
 
@@ -34,6 +37,7 @@ const Group = ({name, kind, rows, hint}: {
  */
 export default function BinTableRestore(): React.ReactElement {
     const {instance, accounts} = useMsal();
+    const writable = useCanWrite();
     const backupName = new URLSearchParams(useLocation().search).get("backup") ?? "";
     const [analysis, setAnalysis] = useState<RestoreAnalysis | undefined>();
     const [error, setError] = useState("");
@@ -98,7 +102,7 @@ export default function BinTableRestore(): React.ReactElement {
                 <div data-testid="analysis">
                     <Card className="mb-3">
                         <Card.Body>
-                            <div>Backup <code>{analysis.backup.blob_name}</code></div>
+                            <div>Backup <code>{backupFileName(analysis.backup.blob_name)}</code></div>
                             <div>
                                 {analysis.backup.operation} · {analysis.backup.created_utc.replace("T", " ").replace("Z", " UTC")}
                                 {analysis.backup.label && ` · ${analysis.backup.label}`}
@@ -108,8 +112,8 @@ export default function BinTableRestore(): React.ReactElement {
                         </Card.Body>
                     </Card>
 
-                    <FindingList title="Errori bloccanti" findings={analysis.errors} variant="danger"/>
-                    <FindingList title="Avvisi" findings={analysis.warnings} variant="warning"/>
+                    <FindingList title="Errori bloccanti" findings={analysis.errors}/>
+                    <FindingList title="Avvisi" findings={analysis.warnings}/>
 
                     <p>
                         Righe già uguali al backup (non vengono toccate): <strong data-testid="count-unchanged">{analysis.unchanged}</strong>
@@ -118,7 +122,8 @@ export default function BinTableRestore(): React.ReactElement {
                     <Group name="Da sostituire" kind="replace" rows={analysis.to_replace as ReadonlyArray<Cells>} hint="Sono in entrambi ma diverse: viene scritta la versione del backup (mostrata qui)."/>
                     <Group name="Da eliminare" kind="delete" rows={analysis.to_delete as ReadonlyArray<Cells>} hint="Sono nella tabella e non nel backup."/>
 
-                    <Button variant="danger" className="mb-3" disabled={!analysis.accepted || applying || result !== undefined}
+                    {!writable && <ReadOnlyNotice/>}
+                    <Button className="mb-3" title={writable ? undefined : READ_ONLY_HINT} disabled={!writable || !analysis.accepted || applying || result !== undefined}
                             onClick={() => setConfirming(true)}>
                         Ripristina
                     </Button>
@@ -126,7 +131,6 @@ export default function BinTableRestore(): React.ReactElement {
 
                     <ConfirmApplyModal
                         show={confirming}
-                        info={analysis.info}
                         summary={`${analysis.to_insert.length} da inserire, ${analysis.to_replace.length} da sostituire, ${analysis.to_delete.length} da eliminare.`}
                         busy={applying}
                         onConfirm={onApply}

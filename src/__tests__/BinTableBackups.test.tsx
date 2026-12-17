@@ -2,16 +2,20 @@ import React from "react";
 import {fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import BinTableBackups from "../pages/bintable/BinTableBackups";
+import {WRITERS_GROUP_ID} from "../util/permissions";
 import * as api from "../util/binTableApi";
 
 /**
  * @jest-environment jsdom
  */
 
-jest.mock("@azure/msal-react", () => {
-    const msal = {instance: {}, accounts: [{}]};
-    return {useMsal: () => msal};
-});
+// stable references: new accounts or instance objects on every render would re-trigger the page effects forever
+const mockInstance = {};
+const mockWriter = [{idTokenClaims: {groups: [WRITERS_GROUP_ID]}}];
+const mockReader = [{idTokenClaims: {groups: ["some-other-group"]}}];
+// eslint-disable-next-line functional/no-let
+let mockAccounts = mockWriter;
+jest.mock("@azure/msal-react", () => ({useMsal: () => ({instance: mockInstance, accounts: mockAccounts})}));
 jest.mock("../util/binTableApi");
 
 const info = {environment: "UAT", table_name: "pagopauweuafmsaissuerrangetable", storage_account: "pagopauafm"};
@@ -23,6 +27,7 @@ const newer = backup("manual", "2026-12-10T08:00:00Z");
 const renderPage = () => render(<MemoryRouter><BinTableBackups/></MemoryRouter>);
 
 beforeEach(() => {
+    mockAccounts = mockWriter;
     jest.resetAllMocks();
     (api.errorMessage as jest.Mock).mockImplementation(() => "boom");
     (api.fetchInfo as jest.Mock).mockResolvedValue(info);
@@ -79,4 +84,35 @@ test("a failing list shows the error and an empty list says so", async () => {
     (api.listBackups as jest.Mock).mockResolvedValue([]);
     renderPage();
     expect(await screen.findByText(/Nessun backup nel periodo/)).toBeInTheDocument();
+});
+
+test("restore is an icon link, not a word", async () => {
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    const link = screen.getAllByRole("link", {name: "Ripristina"})[0];
+    expect(link.querySelector("svg")).not.toBeNull();
+    expect(link).toHaveTextContent("");
+});
+
+test("the manual backup asks for a label without naming the environment", async () => {
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    fireEvent.click(screen.getByText("Backup manuale"));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).not.toHaveTextContent(/ambiente|weuafm/i);
+    expect(api.fetchInfo).not.toHaveBeenCalled();
+});
+
+test("a reader sees the backups but can neither take a manual one nor start a restore", async () => {
+    mockAccounts = mockReader;
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    expect(screen.getByText("Backup manuale")).toBeDisabled();
+    expect(screen.queryByRole("link", {name: "Ripristina"})).toBeNull();
+    expect(screen.getAllByLabelText("Ripristina")[0]).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText(/sola lettura/i)).toBeInTheDocument();
 });

@@ -2,6 +2,7 @@ import React from "react";
 import {Alert} from "react-bootstrap";
 import {Link} from "react-router-dom";
 import {ApplyResult} from "../../generated/api/ApplyResult";
+import {backupFileName} from "../util/backupName";
 import FindingList from "./FindingList";
 
 /**
@@ -37,11 +38,11 @@ export default function ApplyResultPanel({result}: {readonly result: ApplyResult
             )}
             {result.backup && (
                 <p className="small text-muted">
-                    Backup <code>{result.backup.blob_name}</code> ({result.backup.operation}
+                    Backup <code>{backupFileName(result.backup.blob_name)}</code> ({result.backup.operation}
                     {result.backup.source_file ? `, file ${result.backup.source_file}` : ""})
                 </p>
             )}
-            <FindingList title="Avvisi" findings={result.warnings} variant="warning"/>
+            <FindingList title="Avvisi" findings={result.warnings}/>
         </div>
     );
 }

@@ -407,3 +407,8 @@ payment-methods-manager {
   width: 100%;
   border: none;
 }
+// A disabled button is faded by Bootstrap; the pointer also says that it cannot be used.
+.btn:disabled,
+.btn.disabled {
+  cursor: not-allowed;
+}

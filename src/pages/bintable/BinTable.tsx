@@ -1,13 +1,16 @@
 import React, {useCallback, useEffect, useRef, useState} from "react";
-import {Alert, Badge, Breadcrumb, Button, Form, Table} from "react-bootstrap";
+import {Alert, Badge, Breadcrumb, Button, Form, OverlayTrigger, Table, Tooltip} from "react-bootstrap";
 import {useMsal} from "@azure/msal-react";
+import {FaEdit, FaPlus, FaTrash} from "react-icons/fa";
 import {Link} from "react-router-dom";
 import Paginator from "../../components/Paginator";
+import ReadOnlyNotice from "../../components/ReadOnlyNotice";
 import RowEditModal from "../../components/RowEditModal";
 import {BinRow, BinTableRowsPage, errorMessage, fetchRows, RowFilters} from "../../util/binTableApi";
 import {useChangeBasket} from "../../util/ChangeBasket";
+import {READ_ONLY_HINT, useCanWrite} from "../../util/permissions";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 20;
 const NO_FILTERS: RowFilters = {bin: "", abi: "", circuit: ""};
 /** Quiet time after the last keystroke before the filters are sent to the server. */
 const FILTER_DEBOUNCE_MS = 400;
@@ -21,12 +24,37 @@ const PENDING_LABEL: Readonly<Record<string, string>> = {
     insert: "inserimento in coda"
 };
 
+interface RowActionsProps {
+    readonly index: number;
+    readonly writable: boolean;
+    readonly onEdit: () => void;
+    readonly onDelete: () => void;
+}
+
+/** Edit and delete icons of a row; for a user who cannot write they stay visible but do nothing. */
+function RowActions({index, writable, onEdit, onDelete}: RowActionsProps): React.ReactElement {
+    const iconClass = writable ? "mr-3" : "mr-3 text-muted";
+    return (
+        <>
+            <OverlayTrigger placement="top" overlay={<Tooltip id={`tooltip-edit-${index}`}>{writable ? "Modifica" : READ_ONLY_HINT}</Tooltip>}>
+                <FaEdit role="button" aria-label="Modifica" aria-disabled={!writable} className={iconClass}
+                        onClick={writable ? onEdit : undefined}/>
+            </OverlayTrigger>
+            <OverlayTrigger placement="top" overlay={<Tooltip id={`tooltip-delete-${index}`}>{writable ? "Elimina" : READ_ONLY_HINT}</Tooltip>}>
+                <FaTrash role="button" aria-label="Elimina" aria-disabled={!writable} className={iconClass}
+                         onClick={writable ? onDelete : undefined}/>
+            </OverlayTrigger>
+        </>
+    );
+}
+
 /**
  * The BIN table of this environment, with filters and pagination. Edits and deletes of single rows are
  * not written here: they go to the basket of the changes, which is analyzed and applied on its own page.
  */
 export default function BinTable(): React.ReactElement {
     const {instance, accounts} = useMsal();
+    const writable = useCanWrite();
     const [rows, setRows] = useState<BinTableRowsPage | undefined>();
     const [filters, setFilters] = useState<RowFilters>(NO_FILTERS);
     const [error, setError] = useState<string>("");
@@ -73,14 +101,17 @@ export default function BinTable(): React.ReactElement {
 
             <div className="d-flex justify-content-between align-items-center">
                 <h2>BIN Table</h2>
-                <div>
-                    <Button variant="outline-success" className="mr-2" onClick={() => setEditing({mode: "new"})}>Nuova riga</Button>
-                    <Link to="/bin-table/changes" className="btn btn-outline-warning mr-2">Modifiche ({basket.operations.length})</Link>
-                    <Link to="/bin-table/backups" className="btn btn-outline-secondary mr-2">Backup</Link>
-                    <Link to="/bin-table/migrate" className="btn btn-outline-primary mr-2">Migrate ABI</Link>
-                    <Link to="/bin-table/add" className="btn btn-primary">Aggiungi file PSP</Link>
+                <div data-testid="bin-table-actions">
+                    <Link to="/bin-table/add" className="btn btn-primary mr-1">Carica File</Link>
+                    <Link to="/bin-table/migrate" className="btn btn-primary mr-1">Migrate ABI</Link>
+                    <Link to="/bin-table/backups" className="btn btn-primary mr-1">Backup</Link>
+                    <Button className="mr-1" disabled={!writable} title={writable ? undefined : READ_ONLY_HINT}
+                            onClick={() => setEditing({mode: "new"})}>Nuova Riga <FaPlus/></Button>
+                    <Link to="/bin-table/changes" className="btn btn-primary">Modifiche ({basket.operations.length})</Link>
                 </div>
             </div>
+
+            {!writable && <ReadOnlyNotice/>}
 
             {error && <Alert variant="danger" data-testid="bin-table-error">{error}</Alert>}
 
@@ -105,13 +136,13 @@ export default function BinTable(): React.ReactElement {
                         <td>{row.PartitionKey} {pending && <Badge variant="warning">{PENDING_LABEL[pending.kind]}</Badge>}</td>
                         <td>{row.ABI}</td>
                         <td>{row.CIRCUIT}</td>
-                        <td><code>{row.LOW_RANGE}</code></td>
-                        <td><code>{row.HIGH_RANGE}</code></td>
+                        <td>{row.LOW_RANGE}</td>
+                        <td>{row.HIGH_RANGE}</td>
                         <td>{row.PRODUCT_CATEGORY}</td>
-                        <td className="text-nowrap">
-                            <Button size="sm" variant="link" onClick={() => setEditing({mode: "edit", row})}>Modifica</Button>
-                            <Button size="sm" variant="link" className="text-danger"
-                                    onClick={() => basket.add({kind: "delete", partition_key: row.PartitionKey ?? "", row_key: row.RowKey ?? ""})}>Elimina</Button>
+                        <td className="text-right text-nowrap">
+                            <RowActions index={index} writable={writable}
+                                        onEdit={() => setEditing({mode: "edit", row})}
+                                        onDelete={() => basket.add({kind: "delete", partition_key: row.PartitionKey ?? "", row_key: row.RowKey ?? ""})}/>
                         </td>
                     </tr>
                     );

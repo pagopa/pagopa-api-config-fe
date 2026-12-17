@@ -2,16 +2,20 @@ import React from "react";
 import {fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import BinTableRestore from "../pages/bintable/BinTableRestore";
+import {WRITERS_GROUP_ID} from "../util/permissions";
 import * as api from "../util/binTableApi";
 
 /**
  * @jest-environment jsdom
  */
 
-jest.mock("@azure/msal-react", () => {
-    const msal = {instance: {}, accounts: [{}]};
-    return {useMsal: () => msal};
-});
+// stable references: new accounts or instance objects on every render would re-trigger the page effects forever
+const mockInstance = {};
+const mockWriter = [{idTokenClaims: {groups: [WRITERS_GROUP_ID]}}];
+const mockReader = [{idTokenClaims: {groups: ["some-other-group"]}}];
+// eslint-disable-next-line functional/no-let
+let mockAccounts = mockWriter;
+jest.mock("@azure/msal-react", () => ({useMsal: () => ({instance: mockInstance, accounts: mockAccounts})}));
 jest.mock("../util/binTableApi");
 
 const info = {environment: "UAT", table_name: "pagopauweuafmsaissuerrangetable", storage_account: "pagopauafm"};
@@ -30,6 +34,7 @@ const renderPage = (path = `/bin-table/restore?backup=${encodeURIComponent(BACKU
     render(<MemoryRouter initialEntries={[path]}><BinTableRestore/></MemoryRouter>);
 
 beforeEach(() => {
+    mockAccounts = mockWriter;
     jest.resetAllMocks();
     (api.errorMessage as jest.Mock).mockImplementation(() => "boom");
     (api.isConflict as jest.Mock).mockImplementation((err: any) => err?.response?.status === 409);
@@ -125,4 +130,12 @@ test("an apply that stopped halfway is a warning, not a success", async () => {
 
     expect(await screen.findByText(/non è stata completata/)).toBeInTheDocument();
     expect(screen.queryByText(/Applicato:/)).toBeNull();
+});
+
+test("a reader can analyze a restore but cannot apply it", async () => {
+    mockAccounts = mockReader;
+    renderPage();
+    await screen.findByText("NOTE-FROM-SERVER");
+
+    expect(screen.getByText("Ripristina")).toBeDisabled();
 });

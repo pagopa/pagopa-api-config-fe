@@ -22,8 +22,8 @@ export default function BinRowsTable({rows, testId}: {
                             <td>{String(cells.PartitionKey ?? "")}</td>
                             <td>{String(cells.ABI ?? "")}</td>
                             <td>{String(cells.CIRCUIT ?? "")}</td>
-                            <td><code>{String(cells.LOW_RANGE ?? "")}</code></td>
-                            <td><code>{String(cells.HIGH_RANGE ?? "")}</code></td>
+                            <td>{String(cells.LOW_RANGE ?? "")}</td>
+                            <td>{String(cells.HIGH_RANGE ?? "")}</td>
                         </tr>
                     );
                 })}

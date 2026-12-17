@@ -1,11 +1,13 @@
 import React, {useCallback, useEffect, useState} from "react";
-import {Alert, Breadcrumb, Button, Form, Table} from "react-bootstrap";
+import {Alert, Breadcrumb, Button, Form, OverlayTrigger, Table, Tooltip} from "react-bootstrap";
+import {FaSyncAlt} from "react-icons/fa";
 import {useMsal} from "@azure/msal-react";
 import {Link} from "react-router-dom";
 import {BackupDto} from "../../../generated/api/BackupDto";
-import {BinTableInfo} from "../../../generated/api/BinTableInfo";
 import ConfirmApplyModal from "../../components/ConfirmApplyModal";
-import {createBackup, errorMessage, fetchInfo, listBackups} from "../../util/binTableApi";
+import ReadOnlyNotice from "../../components/ReadOnlyNotice";
+import {createBackup, errorMessage, listBackups} from "../../util/binTableApi";
+import {READ_ONLY_HINT, useCanWrite} from "../../util/permissions";
 
 const MANUAL_NOTE = "Viene salvata una copia della tabella così com'è adesso: nessuna riga viene modificata.";
 
@@ -16,8 +18,8 @@ const newestFirst = (backups: ReadonlyArray<BackupDto>): ReadonlyArray<BackupDto
 /** Backups of the table of this environment: take a manual one or choose one to restore. */
 export default function BinTableBackups(): React.ReactElement {
     const {instance, accounts} = useMsal();
+    const writable = useCanWrite();
     const [backups, setBackups] = useState<ReadonlyArray<BackupDto> | undefined>();
-    const [info, setInfo] = useState<BinTableInfo | undefined>();
     const [from, setFrom] = useState("");
     const [to, setTo] = useState("");
     const [error, setError] = useState("");
@@ -36,11 +38,6 @@ export default function BinTableBackups(): React.ReactElement {
     useEffect(() => {
         void load();
     }, [load]);
-
-    // The environment is only needed by the confirmation.
-    useEffect(() => {
-        fetchInfo(instance, accounts[0]).then(setInfo).catch((err) => setError(errorMessage(err)));
-    }, [instance, accounts]);
 
     const onConfirm = async (label: string) => {
         setBusy(true);
@@ -63,8 +60,9 @@ export default function BinTableBackups(): React.ReactElement {
             </Breadcrumb>
             <div className="d-flex justify-content-between align-items-center">
                 <h2>Backup</h2>
-                <Button disabled={!info} onClick={() => setConfirming(true)}>Backup manuale</Button>
+                <Button disabled={!writable} title={writable ? undefined : READ_ONLY_HINT} onClick={() => setConfirming(true)}>Backup manuale</Button>
             </div>
+            {!writable && <ReadOnlyNotice/>}
             <p>
                 Ogni scrittura salva prima la tabella. Un backup contiene la tabella <strong>prima</strong> dell&apos;operazione indicata:
                 ripristinarlo la riporta a quel momento.
@@ -87,14 +85,22 @@ export default function BinTableBackups(): React.ReactElement {
                     <tr><th>Data (UTC)</th><th>Operazione</th><th>Etichetta</th><th>File di origine</th><th>Righe</th><th/></tr>
                     </thead>
                     <tbody>
-                    {backups?.map((backup) => (
+                    {backups?.map((backup, index) => (
                         <tr key={backup.blob_name}>
                             <td>{backup.created_utc.replace("T", " ").replace("Z", "")}</td>
                             <td data-testid="backup-operation">{backup.operation}</td>
                             <td>{backup.label}</td>
                             <td>{backup.source_file}</td>
                             <td>{backup.row_count}</td>
-                            <td><Link to={`/bin-table/restore?backup=${encodeURIComponent(backup.blob_name)}`}>Ripristina</Link></td>
+                            <td className="text-right">
+                                <OverlayTrigger placement="top" overlay={<Tooltip id={`tooltip-restore-${index}`}>{writable ? "Ripristina" : READ_ONLY_HINT}</Tooltip>}>
+                                    {writable
+                                        ? <Link to={`/bin-table/restore?backup=${encodeURIComponent(backup.blob_name)}`} aria-label="Ripristina" className="text-body">
+                                            <FaSyncAlt/>
+                                        </Link>
+                                        : <FaSyncAlt role="button" aria-label="Ripristina" aria-disabled className="text-muted"/>}
+                                </OverlayTrigger>
+                            </td>
                         </tr>
                     ))}
                     </tbody>
@@ -102,18 +108,15 @@ export default function BinTableBackups(): React.ReactElement {
             </div>
             {backups && backups.length === 0 && <p className="text-muted">Nessun backup nel periodo</p>}
 
-            {info && (
-                <ConfirmApplyModal
-                    show={confirming}
-                    info={info}
-                    summary="Backup manuale della tabella."
-                    note={MANUAL_NOTE}
-                    confirmLabel="Conferma e applica"
-                    busy={busy}
-                    onConfirm={onConfirm}
-                    onCancel={() => setConfirming(false)}
-                />
-            )}
+            <ConfirmApplyModal
+                show={confirming}
+                summary="Backup manuale della tabella."
+                note={MANUAL_NOTE}
+                confirmLabel="Conferma e applica"
+                busy={busy}
+                onConfirm={onConfirm}
+                onCancel={() => setConfirming(false)}
+            />
         </div>
     );
 }
