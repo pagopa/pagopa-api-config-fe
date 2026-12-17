@@ -12,6 +12,7 @@ import FindingList from "../../components/FindingList";
 import {backupFileName} from "../../util/backupName";
 import {analyzeRestore, applyRestore, errorMessage, isConflict} from "../../util/binTableApi";
 import {READ_ONLY_HINT, useCanWrite} from "../../util/permissions";
+import {notifyApplied, notifyError} from "../../util/notify";
 
 const STALE_ANALYSIS = "La tabella è cambiata dopo l'analisi: rianalizza il backup prima di ripristinare.";
 
@@ -40,7 +41,6 @@ export default function BinTableRestore(): React.ReactElement {
     const writable = useCanWrite();
     const backupName = new URLSearchParams(useLocation().search).get("backup") ?? "";
     const [analysis, setAnalysis] = useState<RestoreAnalysis | undefined>();
-    const [error, setError] = useState("");
     const [stale, setStale] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const [applying, setApplying] = useState(false);
@@ -52,9 +52,8 @@ export default function BinTableRestore(): React.ReactElement {
         setStale(false);
         try {
             setAnalysis(await analyzeRestore(instance, accounts[0], backupName));
-            setError("");
         } catch (err) {
-            setError(errorMessage(err));
+            notifyError(errorMessage(err));
         }
     }, [instance, accounts, backupName]);
 
@@ -70,11 +69,12 @@ export default function BinTableRestore(): React.ReactElement {
         }
         setApplying(true);
         try {
-            setResult(await applyRestore(instance, accounts[0], backupName, analysis.fingerprint, label));
-            setError("");
+            const outcome = await applyRestore(instance, accounts[0], backupName, analysis.fingerprint, label);
+            setResult(outcome);
+            notifyApplied(outcome);
         } catch (err) {
             setStale(isConflict(err));
-            setError(isConflict(err) ? STALE_ANALYSIS : errorMessage(err));
+            notifyError(isConflict(err) ? STALE_ANALYSIS : errorMessage(err));
         } finally {
             setApplying(false);
             setConfirming(false);
@@ -91,12 +91,7 @@ export default function BinTableRestore(): React.ReactElement {
             <h2>Ripristino da backup</h2>
             {backupName === "" && <Alert variant="info">Scegli un backup dalla pagina dei backup.</Alert>}
 
-            {error && (
-                <Alert variant="danger" data-testid="bin-table-restore-error">
-                    {error}{" "}
                     {stale && <Button size="sm" variant="outline-danger" onClick={() => void analyze()}>Rianalizza</Button>}
-                </Alert>
-            )}
 
             {analysis && (
                 <div data-testid="analysis">

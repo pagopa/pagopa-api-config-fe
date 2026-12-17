@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useState} from "react";
-import {Alert, Breadcrumb, Button, Form, OverlayTrigger, Table, Tooltip} from "react-bootstrap";
+import {Breadcrumb, Button, Form, OverlayTrigger, Table, Tooltip} from "react-bootstrap";
 import {FaSyncAlt} from "react-icons/fa";
 import {useMsal} from "@azure/msal-react";
 import {Link} from "react-router-dom";
@@ -8,6 +8,7 @@ import ConfirmApplyModal from "../../components/ConfirmApplyModal";
 import ReadOnlyNotice from "../../components/ReadOnlyNotice";
 import {createBackup, errorMessage, listBackups} from "../../util/binTableApi";
 import {READ_ONLY_HINT, useCanWrite} from "../../util/permissions";
+import {notifyError, notifySuccess} from "../../util/notify";
 
 const MANUAL_NOTE = "Viene salvata una copia della tabella così com'è adesso: nessuna riga viene modificata.";
 
@@ -22,16 +23,14 @@ export default function BinTableBackups(): React.ReactElement {
     const [backups, setBackups] = useState<ReadonlyArray<BackupDto> | undefined>();
     const [from, setFrom] = useState("");
     const [to, setTo] = useState("");
-    const [error, setError] = useState("");
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
 
     const load = useCallback(async () => {
         try {
             setBackups(newestFirst(await listBackups(instance, accounts[0], from, to)));
-            setError("");
         } catch (err) {
-            setError(errorMessage(err));
+            notifyError(errorMessage(err));
         }
     }, [instance, accounts, from, to]);
 
@@ -43,9 +42,10 @@ export default function BinTableBackups(): React.ReactElement {
         setBusy(true);
         try {
             await createBackup(instance, accounts[0], label);
+            notifySuccess("Backup creato.");
             await load();
         } catch (err) {
-            setError(errorMessage(err));
+            notifyError(errorMessage(err));
         } finally {
             setBusy(false);
             setConfirming(false);
@@ -68,7 +68,6 @@ export default function BinTableBackups(): React.ReactElement {
                 ripristinarlo la riporta a quel momento.
             </p>
 
-            {error && <Alert variant="danger" data-testid="bin-table-backups-error">{error}</Alert>}
 
             <Form inline className="mb-3" onSubmit={(event: React.FormEvent) => event.preventDefault()}>
                 <Form.Label htmlFor="backups-from" className="mr-2">Dal</Form.Label>

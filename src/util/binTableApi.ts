@@ -220,6 +220,12 @@ export const isConflict = (err: unknown): boolean =>
 
 /** Readable message of a failed call: the ProblemJson detail when the BE sent one. */
 export const errorMessage = (err: unknown): string => {
-    const detail = (err as {response?: {data?: {detail?: string}}})?.response?.data?.detail;
-    return detail ?? "Servizio non raggiungibile";
+    const response = (err as {response?: {status?: number; data?: {detail?: string}}})?.response;
+    if (response?.data?.detail) {
+        return response.data.detail;
+    }
+    // The gateway answers 401 without a ProblemJson, both for a user outside the writers group and for an expired token
+    return response?.status === 401
+        ? "Non sei autorizzato a eseguire questa operazione, oppure la sessione è scaduta. Se il problema continua, esci e rientra."
+        : "Servizio non raggiungibile";
 };

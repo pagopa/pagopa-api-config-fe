@@ -5,6 +5,7 @@ import BinTable from "../pages/bintable/BinTable";
 import {ChangeBasketProvider} from "../util/ChangeBasket";
 import {WRITERS_GROUP_ID} from "../util/permissions";
 import * as api from "../util/binTableApi";
+import * as notify from "../util/notify";
 
 /**
  * @jest-environment jsdom
@@ -18,6 +19,7 @@ const mockReader = [{idTokenClaims: {groups: ["some-other-group"]}}];
 let mockAccounts = mockWriter;
 jest.mock("@azure/msal-react", () => ({useMsal: () => ({instance: mockInstance, accounts: mockAccounts})}));
 jest.mock("../util/binTableApi");
+jest.mock("../util/notify");
 
 const pageOf = (rows: Array<Record<string, string>>) => ({
     rows,
@@ -82,7 +84,8 @@ test("an unconfigured environment shows the server message instead of an empty t
     (api.fetchRows as jest.Mock).mockRejectedValue(new Error("503"));
     renderPage();
 
-    expect(await screen.findByTestId("bin-table-error")).toHaveTextContent("boom");
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith("boom"));
+    expect(screen.queryByTestId("bin-table-error")).toBeNull();
 });
 
 test("an empty result says so", async () => {

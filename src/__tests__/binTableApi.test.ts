@@ -97,3 +97,15 @@ test("isConflict is true only for HTTP 409", () => {
     expect(api.isConflict({response: {status: 422}})).toBe(false);
     expect(api.isConflict(new Error("x"))).toBe(false);
 });
+
+test("errorMessage prefers the detail sent by the BE", () => {
+    expect(api.errorMessage({response: {status: 422, data: {detail: "bad ranges"}}})).toBe("bad ranges");
+});
+
+test("errorMessage explains a 401 (no permission or expired session) instead of saying the service is down", () => {
+    expect(api.errorMessage({response: {status: 401, data: "Unauthorized"}})).toMatch(/non sei autorizzato/i);
+});
+
+test("errorMessage falls back to the generic message", () => {
+    expect(api.errorMessage(new Error("network"))).toBe("Servizio non raggiungibile");
+});

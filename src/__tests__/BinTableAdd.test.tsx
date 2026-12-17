@@ -4,6 +4,7 @@ import {MemoryRouter} from "react-router-dom";
 import BinTableAdd from "../pages/bintable/BinTableAdd";
 import {WRITERS_GROUP_ID} from "../util/permissions";
 import * as api from "../util/binTableApi";
+import * as notify from "../util/notify";
 
 /**
  * @jest-environment jsdom
@@ -17,6 +18,7 @@ const mockReader = [{idTokenClaims: {groups: ["some-other-group"]}}];
 let mockAccounts = mockWriter;
 jest.mock("@azure/msal-react", () => ({useMsal: () => ({instance: mockInstance, accounts: mockAccounts})}));
 jest.mock("../util/binTableApi");
+jest.mock("../util/notify");
 
 const info = {environment: "UAT", table_name: "pagopauweuafmsaissuerrangetable", storage_account: "pagopauafm"};
 const base = {info, fingerprint: "fp", accepted: true, update: false, to_insert: [], insert_rows: [], to_delete: [], abis_replaced: [], errors: [], warnings: [], summary_by_code: {}, overlaps: []};
@@ -122,7 +124,7 @@ test("a conflict (409) asks to analyze again and keeps the analysis on screen", 
     fireEvent.click(screen.getByText("Applica"));
     fireEvent.click(await screen.findByText("Conferma e applica"));
 
-    expect(await screen.findByText(/La tabella è cambiata dopo l'analisi: rianalizza/)).toBeInTheDocument();
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith(expect.stringMatching(/La tabella è cambiata dopo l'analisi: rianalizza/)));
     expect(screen.getByText(/File accettato/)).toBeInTheDocument();
 });
 
@@ -135,7 +137,8 @@ test("another failure of the apply shows the message of the server", async () =>
     fireEvent.click(screen.getByText("Applica"));
     fireEvent.click(await screen.findByText("Conferma e applica"));
 
-    expect(await screen.findByTestId("bin-table-add-error")).toHaveTextContent("boom");
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith("boom"));
+    expect(screen.queryByTestId("bin-table-add-error")).toBeNull();
 });
 
 test("choosing another file or changing the update flag discards the analysis", async () => {
@@ -197,7 +200,8 @@ test("a failing call shows the error message", async () => {
     renderPage();
     upload();
 
-    expect(await screen.findByTestId("bin-table-add-error")).toHaveTextContent("boom");
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith("boom"));
+    expect(screen.queryByTestId("bin-table-add-error")).toBeNull();
 });
 
 test("long lists of findings scroll inside their own area", async () => {
@@ -236,4 +240,18 @@ test("a reader can analyze a file but cannot apply it", async () => {
 
     expect(await screen.findByText(/File accettato/)).toBeInTheDocument();
     expect(screen.getByText("Applica")).toBeDisabled();
+});
+
+test("a successful apply also raises a success toast, and the result stays on the page", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue(acceptedAnalysis);
+    (api.applyAdd as jest.Mock).mockResolvedValue(applied);
+    renderPage();
+    upload();
+    await screen.findByText(/File accettato/);
+
+    fireEvent.click(screen.getByText("Applica"));
+    fireEvent.click(await screen.findByText("Conferma e applica"));
+
+    expect(await screen.findByText(/Applicato: 1 righe scritte/)).toBeInTheDocument();
+    expect(notify.notifyApplied).toHaveBeenCalledWith(applied);
 });

@@ -7,6 +7,7 @@ import {ApplyResult} from "../../../generated/api/ApplyResult";
 import OverlapList from "../../components/OverlapList";
 import {analyzeAdd, applyAdd, errorMessage, isConflict} from "../../util/binTableApi";
 import {READ_ONLY_HINT, useCanWrite} from "../../util/permissions";
+import {notifyApplied, notifyError} from "../../util/notify";
 import ApplyResultPanel from "../../components/ApplyResultPanel";
 import ConfirmApplyModal from "../../components/ConfirmApplyModal";
 import ReadOnlyNotice from "../../components/ReadOnlyNotice";
@@ -30,7 +31,6 @@ export default function BinTableAdd(): React.ReactElement {
     const [file, setFile] = useState<File | undefined>();
     const [update, setUpdate] = useState(false);
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
     const [analysis, setAnalysis] = useState<AddAnalysis | undefined>();
     const [confirming, setConfirming] = useState(false);
     const [applying, setApplying] = useState(false);
@@ -40,7 +40,6 @@ export default function BinTableAdd(): React.ReactElement {
     const discardAnalysis = () => {
         setAnalysis(undefined);
         setResult(undefined);
-        setError("");
     };
 
     const onApply = async (label: string) => {
@@ -49,10 +48,11 @@ export default function BinTableAdd(): React.ReactElement {
         }
         setApplying(true);
         try {
-            setResult(await applyAdd(instance, accounts[0], file, update, analysis.fingerprint, label));
-            setError("");
+            const outcome = await applyAdd(instance, accounts[0], file, update, analysis.fingerprint, label);
+            setResult(outcome);
+            notifyApplied(outcome);
         } catch (err) {
-            setError(isConflict(err) ? STALE_ANALYSIS : errorMessage(err));
+            notifyError(isConflict(err) ? STALE_ANALYSIS : errorMessage(err));
         } finally {
             setApplying(false);
             setConfirming(false);
@@ -68,7 +68,7 @@ export default function BinTableAdd(): React.ReactElement {
         try {
             setAnalysis(await analyzeAdd(instance, accounts[0], file, update));
         } catch (err) {
-            setError(errorMessage(err));
+            notifyError(errorMessage(err));
         } finally {
             setBusy(false);
         }
@@ -115,7 +115,6 @@ export default function BinTableAdd(): React.ReactElement {
                 </Card.Body>
             </Card>
 
-            {error && <Alert variant="danger" data-testid="bin-table-add-error">{error}</Alert>}
 
             {analysis && (
                 <div data-testid="analysis">

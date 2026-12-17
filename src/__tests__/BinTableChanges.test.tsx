@@ -6,6 +6,7 @@ import {ChangeBasketProvider, useChangeBasket} from "../util/ChangeBasket";
 import {ChangeOperation} from "../util/binTableApi";
 import {WRITERS_GROUP_ID} from "../util/permissions";
 import * as api from "../util/binTableApi";
+import * as notify from "../util/notify";
 
 /**
  * @jest-environment jsdom
@@ -19,6 +20,7 @@ const mockReader = [{idTokenClaims: {groups: ["some-other-group"]}}];
 let mockAccounts = mockWriter;
 jest.mock("@azure/msal-react", () => ({useMsal: () => ({instance: mockInstance, accounts: mockAccounts})}));
 jest.mock("../util/binTableApi");
+jest.mock("../util/notify");
 
 const info = {environment: "UAT", table_name: "pagopauweuafmsaissuerrangetable", storage_account: "pagopauafm"};
 const row = {PartitionKey: "402360", RowKey: "402360", ABI: "36081", CIRCUIT: "VISA", LOW_RANGE: "4023600000000000000", HIGH_RANGE: "4023609999999999999", PRODUCT_CATEGORY: "D"};
@@ -127,7 +129,8 @@ test("a failing analysis shows the message", async () => {
     renderPage();
     fireEvent.click(screen.getByText("Analizza"));
 
-    expect(await screen.findByTestId("bin-table-changes-error")).toHaveTextContent("boom");
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith("boom"));
+    expect(screen.queryByTestId("bin-table-changes-error")).toBeNull();
 });
 
 test("changing the basket after the analysis discards it, so what is applied is what was analyzed", async () => {
@@ -181,7 +184,7 @@ test("a conflict (409) asks to analyze again and the user can", async () => {
     fireEvent.click(screen.getByText("Applica"));
     fireEvent.click(await screen.findByText("Conferma e applica"));
 
-    expect(await screen.findByText(/La tabella è cambiata dopo l'analisi/)).toBeInTheDocument();
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith(expect.stringMatching(/La tabella è cambiata dopo l'analisi/)));
     expect(screen.getByTestId("change-list")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Rianalizza"));
     await waitFor(() => expect(api.analyzeChanges).toHaveBeenCalledTimes(2));

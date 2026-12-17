@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from "react";
-import {Alert, Badge, Breadcrumb, Button, Form, OverlayTrigger, Table, Tooltip} from "react-bootstrap";
+import {Badge, Breadcrumb, Button, Form, OverlayTrigger, Table, Tooltip} from "react-bootstrap";
 import {useMsal} from "@azure/msal-react";
 import {FaEdit, FaPlus, FaTrash} from "react-icons/fa";
 import {Link} from "react-router-dom";
@@ -9,6 +9,7 @@ import RowEditModal from "../../components/RowEditModal";
 import {BinRow, BinTableRowsPage, errorMessage, fetchRows, RowFilters} from "../../util/binTableApi";
 import {useChangeBasket} from "../../util/ChangeBasket";
 import {READ_ONLY_HINT, useCanWrite} from "../../util/permissions";
+import {notifyError} from "../../util/notify";
 
 const PAGE_SIZE = 20;
 const NO_FILTERS: RowFilters = {bin: "", abi: "", circuit: ""};
@@ -57,7 +58,6 @@ export default function BinTable(): React.ReactElement {
     const writable = useCanWrite();
     const [rows, setRows] = useState<BinTableRowsPage | undefined>();
     const [filters, setFilters] = useState<RowFilters>(NO_FILTERS);
-    const [error, setError] = useState<string>("");
     const [editing, setEditing] = useState<Editing>();
     const basket = useChangeBasket();
     // Only the answer of the latest request may update the table: a slow, older answer must not overwrite it.
@@ -70,12 +70,11 @@ export default function BinTable(): React.ReactElement {
         try {
             const result = await fetchRows(instance, accounts[0], applied, page, PAGE_SIZE);
             if (requestId === latestRequest.current) {
-                setError("");
                 setRows(result);
             }
         } catch (err) {
             if (requestId === latestRequest.current) {
-                setError(errorMessage(err));
+                notifyError(errorMessage(err));
             }
         }
     }, [instance, accounts]);
@@ -113,7 +112,6 @@ export default function BinTable(): React.ReactElement {
 
             {!writable && <ReadOnlyNotice/>}
 
-            {error && <Alert variant="danger" data-testid="bin-table-error">{error}</Alert>}
 
             <Form inline className="mb-3" onSubmit={(event: React.FormEvent) => event.preventDefault()}>
                 <Form.Control className="mr-2" placeholder="BIN (inizia con)" aria-label="BIN" value={filters.bin} onChange={setFilter("bin")}/>

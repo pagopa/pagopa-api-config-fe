@@ -1,9 +1,10 @@
 import React from "react";
-import {fireEvent, render, screen, within} from "@testing-library/react";
+import {fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import BinTableMigrate from "../pages/bintable/BinTableMigrate";
 import {WRITERS_GROUP_ID} from "../util/permissions";
 import * as api from "../util/binTableApi";
+import * as notify from "../util/notify";
 
 /**
  * @jest-environment jsdom
@@ -17,6 +18,7 @@ const mockReader = [{idTokenClaims: {groups: ["some-other-group"]}}];
 let mockAccounts = mockWriter;
 jest.mock("@azure/msal-react", () => ({useMsal: () => ({instance: mockInstance, accounts: mockAccounts})}));
 jest.mock("../util/binTableApi");
+jest.mock("../util/notify");
 
 const info = {environment: "UAT", table_name: "pagopauweuafmsaissuerrangetable", storage_account: "pagopauafm"};
 const base = {info, fingerprint: "fp", accepted: true, updates: [], not_found: [], abi_mismatches: [], multi_row: [], range_events: [], errors: [], warnings: [], summary_by_code: {}};
@@ -138,7 +140,7 @@ test("a conflict (409) asks to analyze again and keeps the analysis", async () =
     fireEvent.click(screen.getByText("Applica"));
     fireEvent.click(await screen.findByText("Conferma e applica"));
 
-    expect(await screen.findByText(/La tabella è cambiata dopo l'analisi: rianalizza/)).toBeInTheDocument();
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith(expect.stringMatching(/La tabella è cambiata dopo l'analisi: rianalizza/)));
     expect(screen.getByTestId("section-updates")).toBeInTheDocument();
 });
 
@@ -159,7 +161,8 @@ test("a failing analysis shows the message, and a new file discards the analysis
     (api.analyzeMigrate as jest.Mock).mockRejectedValueOnce(new Error("500")).mockResolvedValue({...base, updates: [update]});
     renderPage();
     upload();
-    expect(await screen.findByTestId("bin-table-migrate-error")).toHaveTextContent("boom");
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith("boom"));
+    expect(screen.queryByTestId("bin-table-migrate-error")).toBeNull();
 
     fireEvent.click(screen.getByText("Analizza"));
     await screen.findByTestId("section-updates");

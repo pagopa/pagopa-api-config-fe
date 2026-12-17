@@ -13,6 +13,7 @@ import OverlapList from "../../components/OverlapList";
 import RowRef from "../../components/RowRef";
 import {analyzeChanges, applyChanges, ChangeOperation, errorMessage, isConflict} from "../../util/binTableApi";
 import {READ_ONLY_HINT, useCanWrite} from "../../util/permissions";
+import {notifyApplied, notifyError} from "../../util/notify";
 import {useChangeBasket} from "../../util/ChangeBasket";
 
 const STALE_ANALYSIS = "La tabella è cambiata dopo l'analisi: rianalizza le modifiche prima di applicare.";
@@ -63,7 +64,6 @@ export default function BinTableChanges(): React.ReactElement {
     const basket = useChangeBasket();
     const [analysed, setAnalysed] = useState<{readonly analysis: ChangeSetAnalysis; readonly forOperations: ReadonlyArray<ChangeOperation>} | undefined>();
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
     const [stale, setStale] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const [applying, setApplying] = useState(false);
@@ -75,14 +75,13 @@ export default function BinTableChanges(): React.ReactElement {
     const onAnalyze = async () => {
         const operations = basket.operations;
         setBusy(true);
-        setError("");
         setStale(false);
         setResult(undefined);
         try {
             setAnalysed({analysis: await analyzeChanges(instance, accounts[0], operations), forOperations: operations});
         } catch (err) {
             setAnalysed(undefined);
-            setError(errorMessage(err));
+            notifyError(errorMessage(err));
         } finally {
             setBusy(false);
         }
@@ -96,13 +95,13 @@ export default function BinTableChanges(): React.ReactElement {
         try {
             const outcome = await applyChanges(instance, accounts[0], basket.operations, analysis.fingerprint, label);
             setResult(outcome);
-            setError("");
+            notifyApplied(outcome);
             if (outcome.completed) {
                 basket.clear();
             }
         } catch (err) {
             setStale(isConflict(err));
-            setError(isConflict(err) ? STALE_ANALYSIS : errorMessage(err));
+            notifyError(isConflict(err) ? STALE_ANALYSIS : errorMessage(err));
         } finally {
             setApplying(false);
             setConfirming(false);
@@ -152,12 +151,7 @@ export default function BinTableChanges(): React.ReactElement {
                 {busy ? "Analisi in corso..." : <>Analizza <FaSearch/></>}
             </Button>
 
-            {error && (
-                <Alert variant="danger" data-testid="bin-table-changes-error">
-                    {error}{" "}
                     {stale && <Button size="sm" variant="outline-danger" onClick={onAnalyze}>Rianalizza</Button>}
-                </Alert>
-            )}
             {result && <ApplyResultPanel result={result}/>}
 
             {analysis && (

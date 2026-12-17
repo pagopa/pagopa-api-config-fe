@@ -13,6 +13,7 @@ import HelpPopup from "../../components/HelpPopup";
 import RowRef from "../../components/RowRef";
 import {analyzeMigrate, applyMigrate, errorMessage, isConflict} from "../../util/binTableApi";
 import {READ_ONLY_HINT, useCanWrite} from "../../util/permissions";
+import {notifyApplied, notifyError} from "../../util/notify";
 
 const STALE_ANALYSIS = "La tabella è cambiata dopo l'analisi: rianalizza il file prima di applicare.";
 
@@ -63,7 +64,6 @@ export default function BinTableMigrate(): React.ReactElement {
     const writable = useCanWrite();
     const [file, setFile] = useState<File | undefined>();
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
     const [analysis, setAnalysis] = useState<MigrateAnalysis | undefined>();
     const [confirming, setConfirming] = useState(false);
     const [applying, setApplying] = useState(false);
@@ -72,7 +72,6 @@ export default function BinTableMigrate(): React.ReactElement {
     const discardAnalysis = () => {
         setAnalysis(undefined);
         setResult(undefined);
-        setError("");
     };
 
     const onAnalyze = async () => {
@@ -84,7 +83,7 @@ export default function BinTableMigrate(): React.ReactElement {
         try {
             setAnalysis(await analyzeMigrate(instance, accounts[0], file));
         } catch (err) {
-            setError(errorMessage(err));
+            notifyError(errorMessage(err));
         } finally {
             setBusy(false);
         }
@@ -96,10 +95,11 @@ export default function BinTableMigrate(): React.ReactElement {
         }
         setApplying(true);
         try {
-            setResult(await applyMigrate(instance, accounts[0], file, analysis.fingerprint, label));
-            setError("");
+            const outcome = await applyMigrate(instance, accounts[0], file, analysis.fingerprint, label);
+            setResult(outcome);
+            notifyApplied(outcome);
         } catch (err) {
-            setError(isConflict(err) ? STALE_ANALYSIS : errorMessage(err));
+            notifyError(isConflict(err) ? STALE_ANALYSIS : errorMessage(err));
         } finally {
             setApplying(false);
             setConfirming(false);
@@ -145,7 +145,6 @@ export default function BinTableMigrate(): React.ReactElement {
                 </Card.Body>
             </Card>
 
-            {error && <Alert variant="danger" data-testid="bin-table-migrate-error">{error}</Alert>}
 
             {analysis && (
                 <div data-testid="analysis">

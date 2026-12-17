@@ -4,6 +4,7 @@ import {MemoryRouter} from "react-router-dom";
 import BinTableBackups from "../pages/bintable/BinTableBackups";
 import {WRITERS_GROUP_ID} from "../util/permissions";
 import * as api from "../util/binTableApi";
+import * as notify from "../util/notify";
 
 /**
  * @jest-environment jsdom
@@ -17,6 +18,7 @@ const mockReader = [{idTokenClaims: {groups: ["some-other-group"]}}];
 let mockAccounts = mockWriter;
 jest.mock("@azure/msal-react", () => ({useMsal: () => ({instance: mockInstance, accounts: mockAccounts})}));
 jest.mock("../util/binTableApi");
+jest.mock("../util/notify");
 
 const info = {environment: "UAT", table_name: "pagopauweuafmsaissuerrangetable", storage_account: "pagopauafm"};
 const backup = (operation: string, created: string, extra: Record<string, unknown> = {}) =>
@@ -78,7 +80,8 @@ test("a manual backup is taken after the confirmation and the list is reloaded",
 test("a failing list shows the error and an empty list says so", async () => {
     (api.listBackups as jest.Mock).mockRejectedValueOnce(new Error("500"));
     const {unmount} = renderPage();
-    expect(await screen.findByTestId("bin-table-backups-error")).toHaveTextContent("boom");
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith("boom"));
+    expect(screen.queryByTestId("bin-table-backups-error")).toBeNull();
     unmount();
 
     (api.listBackups as jest.Mock).mockResolvedValue([]);
@@ -115,4 +118,15 @@ test("a reader sees the backups but can neither take a manual one nor start a re
     expect(screen.queryByRole("link", {name: "Ripristina"})).toBeNull();
     expect(screen.getAllByLabelText("Ripristina")[0]).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText(/sola lettura/i)).toBeInTheDocument();
+});
+
+test("a manual backup raises a success toast", async () => {
+    (api.createBackup as jest.Mock).mockResolvedValue(older);
+    renderPage();
+    await screen.findByText("psp di dicembre.xlsx");
+
+    fireEvent.click(screen.getByText("Backup manuale"));
+    fireEvent.click(await screen.findByText("Conferma e applica"));
+
+    await waitFor(() => expect(notify.notifySuccess).toHaveBeenCalledWith("Backup creato."));
 });

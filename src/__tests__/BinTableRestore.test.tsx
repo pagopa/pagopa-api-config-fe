@@ -4,6 +4,7 @@ import {MemoryRouter} from "react-router-dom";
 import BinTableRestore from "../pages/bintable/BinTableRestore";
 import {WRITERS_GROUP_ID} from "../util/permissions";
 import * as api from "../util/binTableApi";
+import * as notify from "../util/notify";
 
 /**
  * @jest-environment jsdom
@@ -17,6 +18,7 @@ const mockReader = [{idTokenClaims: {groups: ["some-other-group"]}}];
 let mockAccounts = mockWriter;
 jest.mock("@azure/msal-react", () => ({useMsal: () => ({instance: mockInstance, accounts: mockAccounts})}));
 jest.mock("../util/binTableApi");
+jest.mock("../util/notify");
 
 const info = {environment: "UAT", table_name: "pagopauweuafmsaissuerrangetable", storage_account: "pagopauafm"};
 const BACKUP = "t/20261209T101451Z_add.csv";
@@ -104,7 +106,8 @@ test("an analysis that fails (missing or corrupted backup) shows the message and
     (api.analyzeRestore as jest.Mock).mockRejectedValue(new Error("404"));
     renderPage();
 
-    expect(await screen.findByTestId("bin-table-restore-error")).toHaveTextContent("boom");
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith("boom"));
+    expect(screen.queryByTestId("bin-table-restore-error")).toBeNull();
     expect(screen.queryByText("Ripristina")).toBeNull();
 });
 
@@ -115,7 +118,7 @@ test("a conflict (409) keeps the analysis and the user can analyze again", async
     fireEvent.click(screen.getByText("Ripristina"));
     fireEvent.click(await screen.findByText("Conferma e applica"));
 
-    expect(await screen.findByText(/La tabella è cambiata dopo l'analisi/)).toBeInTheDocument();
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith(expect.stringMatching(/La tabella è cambiata dopo l'analisi/)));
     expect(screen.getByText("NOTE-FROM-SERVER")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Rianalizza"));
     await waitFor(() => expect(api.analyzeRestore).toHaveBeenCalledTimes(2));
