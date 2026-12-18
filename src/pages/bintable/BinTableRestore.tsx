@@ -125,8 +125,8 @@ export default function BinTableRestore(): React.ReactElement {
                         </Card.Body>
                     </Card>
 
-                    <FindingList title="Errori bloccanti" findings={analysis.errors}/>
-                    <FindingList title="Avvisi" findings={analysis.warnings}/>
+                    <FindingList title="Errori bloccanti" severity="error" findings={analysis.errors}/>
+                    <FindingList title="Avvisi" severity="warning" findings={analysis.warnings}/>
 
                     <p>
                         Righe già uguali al backup (non vengono toccate): <strong data-testid="count-unchanged">{analysis.unchanged}</strong>

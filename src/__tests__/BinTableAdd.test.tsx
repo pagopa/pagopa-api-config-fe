@@ -1,5 +1,5 @@
 import React from "react";
-import {fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import BinTableAdd from "../pages/bintable/BinTableAdd";
 import {WRITERS_GROUP_ID} from "../util/permissions";
@@ -211,8 +211,25 @@ test("long lists of findings scroll inside their own area", async () => {
     upload();
 
     const list = await screen.findByTestId("finding-list");
-    expect(list.children).toHaveLength(50);
+    expect(within(list).getAllByRole("row")).toHaveLength(51); // header + 50 findings
     expect(list).toHaveStyle("overflow-y: auto");
+});
+
+test("blocking errors come first, then the overlaps, then the warnings", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue({
+        ...base, accepted: false,
+        errors: [{code: "ADD-E12", row: 3, message: "inside"}],
+        warnings: [{code: "ADD-W01", row: 4, message: "category"}],
+        overlaps: [{row: 3, bin: "5", padded_bin: "50000000", abi: "1", low_range: "5000000000000000000", high_range: "5999999999999999999", conflicts: []}]
+    });
+    renderPage();
+    upload();
+
+    const errors = await screen.findByText(/Errori bloccanti/);
+    const overlaps = screen.getByTestId("overlap-heading");
+    const warnings = screen.getByText(/Avvisi/);
+    expect(errors.compareDocumentPosition(overlaps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(overlaps.compareDocumentPosition(warnings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 test("analyze and apply share the same style, analyze has a magnifier and a disabled apply is faded and not clickable", async () => {
@@ -254,4 +271,45 @@ test("a successful apply also raises a success toast, and the result stays on th
 
     expect(await screen.findByText(/Applicato: 1 righe scritte/)).toBeInTheDocument();
     expect(notify.notifyApplied).toHaveBeenCalledWith(applied);
+});
+
+
+test("a report can be downloaded when the analysis has something to fix", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue({...base, accepted: false, errors: [{code: "ADD-E08", row: 2, message: "too short"}]});
+    (api.downloadAddReport as jest.Mock).mockResolvedValue(undefined);
+    renderPage();
+    const file = upload();
+
+    fireEvent.click(await screen.findByText("Scarica report"));
+
+    await waitFor(() => expect(api.downloadAddReport).toHaveBeenCalledWith(expect.anything(), expect.anything(), file, false));
+});
+
+test("a clean analysis has no report to download", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue(acceptedAnalysis);
+    renderPage();
+    upload();
+    await screen.findByText(/File accettato/);
+
+    expect(screen.queryByText("Scarica report")).toBeNull();
+});
+
+test("a reader can download the report like a writer", async () => {
+    mockAccounts = mockReader;
+    (api.analyzeAdd as jest.Mock).mockResolvedValue({...base, accepted: false, warnings: [{code: "ADD-W01", row: 3, message: "category"}]});
+    renderPage();
+    upload();
+
+    expect(await screen.findByText("Scarica report")).toBeEnabled();
+});
+
+test("a failing report download shows the error", async () => {
+    (api.analyzeAdd as jest.Mock).mockResolvedValue({...base, accepted: false, errors: [{code: "ADD-E08", row: 2, message: "x"}]});
+    (api.downloadAddReport as jest.Mock).mockRejectedValue(new Error("503"));
+    renderPage();
+    upload();
+
+    fireEvent.click(await screen.findByText("Scarica report"));
+
+    await waitFor(() => expect(notify.notifyError).toHaveBeenCalledWith("boom"));
 });

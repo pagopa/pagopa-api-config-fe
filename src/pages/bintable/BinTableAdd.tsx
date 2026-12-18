@@ -1,11 +1,11 @@
 import React, {useState} from "react";
 import {Alert, Breadcrumb, Button, Card, Form, Table} from "react-bootstrap";
-import {FaSearch} from "react-icons/fa";
+import {FaFileDownload, FaSearch} from "react-icons/fa";
 import {useMsal} from "@azure/msal-react";
 import {AddAnalysis} from "../../../generated/api/AddAnalysis";
 import {ApplyResult} from "../../../generated/api/ApplyResult";
 import OverlapList from "../../components/OverlapList";
-import {analyzeAdd, applyAdd, errorMessage, isConflict} from "../../util/binTableApi";
+import {analyzeAdd, applyAdd, downloadAddReport, errorMessage, isConflict} from "../../util/binTableApi";
 import {READ_ONLY_HINT, useCanWrite} from "../../util/permissions";
 import {notifyApplied, notifyError} from "../../util/notify";
 import ApplyResultPanel from "../../components/ApplyResultPanel";
@@ -18,6 +18,16 @@ const applySummary = (analysis: AddAnalysis): string => {
     const deletions = analysis.update ? `, ${analysis.to_delete.length} da eliminare` : "";
     return `${analysis.to_insert.length} righe da inserire${deletions}.`;
 };
+
+/** The report is the evidence of what the PSP has to fix: it exists only when the analysis found something. */
+function ReportButton({analysis, onClick}: {readonly analysis: AddAnalysis; readonly onClick: () => void}): React.ReactElement | null {
+    const found = analysis.errors.length + analysis.warnings.length + analysis.overlaps.length > 0;
+    return found ? (
+        <Button className="mb-3 ml-2" variant="outline-primary" onClick={onClick}>
+            <FaFileDownload/> Scarica report
+        </Button>
+    ) : null;
+}
 
 const STALE_ANALYSIS = "La tabella è cambiata dopo l'analisi: rianalizza il file prima di applicare.";
 
@@ -74,6 +84,17 @@ export default function BinTableAdd(): React.ReactElement {
         }
     };
 
+    const onReport = async () => {
+        if (!file) {
+            return;
+        }
+        try {
+            await downloadAddReport(instance, accounts[0], file, update);
+        } catch (err) {
+            notifyError(errorMessage(err));
+        }
+    };
+
     return (
         <div className="container-fluid bin-table-add">
             <Breadcrumb>
@@ -127,12 +148,12 @@ export default function BinTableAdd(): React.ReactElement {
                     <Button className="mb-3" title={writable ? undefined : READ_ONLY_HINT} disabled={!writable || !analysis.accepted || !analysis.fingerprint || applying || result !== undefined} onClick={() => setConfirming(true)}>
                         Applica
                     </Button>
+                    <ReportButton analysis={analysis} onClick={onReport}/>
                     {result && <ApplyResultPanel result={result}/>}
 
-                    <FindingList title="Errori bloccanti" findings={analysis.errors}/>
-                    <FindingList title="Avvisi" findings={analysis.warnings}/>
-
-                    {analysis.overlaps.length > 0 && <OverlapList overlaps={analysis.overlaps} source="file"/>}
+                    <FindingList title="Errori bloccanti" severity="error" findings={analysis.errors}/>
+                    {analysis.overlaps.length > 0 && <OverlapList errors={analysis.errors} overlaps={analysis.overlaps} source="file"/>}
+                    <FindingList title="Avvisi" severity="warning" findings={analysis.warnings}/>
 
                     {analysis.accepted && analysis.to_insert.length > 0 && (
                         <div style={{maxHeight: "24rem", overflowY: "auto"}} data-testid="insert-list">

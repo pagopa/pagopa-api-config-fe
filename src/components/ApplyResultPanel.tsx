@@ -42,7 +42,7 @@ export default function ApplyResultPanel({result}: {readonly result: ApplyResult
                     {result.backup.source_file ? `, file ${result.backup.source_file}` : ""})
                 </p>
             )}
-            <FindingList title="Avvisi" findings={result.warnings}/>
+            <FindingList title="Avvisi" severity="warning" findings={result.warnings}/>
         </div>
     );
 }

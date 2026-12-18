@@ -160,8 +160,8 @@ export default function BinTableMigrate(): React.ReactElement {
                     </Button>
                     {result && <ApplyResultPanel result={result}/>}
 
-                    <FindingList title="Errori bloccanti" findings={analysis.errors}/>
-                    <FindingList title="Avvisi" findings={analysis.warnings}/>
+                    <FindingList title="Errori bloccanti" severity="error" findings={analysis.errors}/>
+                    <FindingList title="Avvisi" severity="warning" findings={analysis.warnings}/>
 
                     <Section title="Righe da aggiornare" hint="Cambia solo l'ABI." testId="section-updates" count={analysis.updates.length}>
                         <Table size="sm" responsive>

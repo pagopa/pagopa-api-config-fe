@@ -121,3 +121,29 @@ test("errorMessage explains a 401 (no permission or expired session) instead of 
 test("errorMessage falls back to the generic message", () => {
     expect(api.errorMessage(new Error("network"))).toBe("Servizio non raggiungibile");
 });
+
+
+test("downloadAddReport posts the file as a blob request and saves it as <name>-report.xlsx", async () => {
+    const blob = new Blob(["x"]);
+    mocked.post.mockResolvedValue({data: blob});
+    const click = jest.fn();
+    const anchor = {click, href: "", download: ""} as unknown as HTMLAnchorElement;
+    jest.spyOn(document, "createElement").mockReturnValueOnce(anchor);
+    // jsdom has no object URLs
+    (window.URL as any).createObjectURL = jest.fn().mockReturnValue("blob:report");
+    (window.URL as any).revokeObjectURL = jest.fn();
+    const file = new File(["x"], "psp 2024.xlsx");
+
+    await api.downloadAddReport(instance, account, file, true);
+
+    const {url, body, config} = callOf(mocked.post as jest.Mock);
+    expect(url).toBe("http://host/base/bin-table/add/analyze/report");
+    expect((body as FormData).get("file")).toBe(file);
+    expect(config.params).toEqual({update: true});
+    expect(config.responseType).toBe("blob");
+    expect(config.headers.Authorization).toBe("Bearer tok");
+    expect(anchor.href).toBe("blob:report");
+    expect(anchor.download).toBe("psp 2024-report.xlsx");
+    expect(click).toHaveBeenCalledTimes(1);
+    (document.createElement as jest.Mock).mockRestore();
+});

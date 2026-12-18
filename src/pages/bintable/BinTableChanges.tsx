@@ -166,9 +166,9 @@ export default function BinTableChanges(): React.ReactElement {
                         Applica
                     </Button>
 
-                    <FindingList title="Errori bloccanti" findings={analysis.errors} rowLabel="operazione"/>
-                    <FindingList title="Avvisi" findings={analysis.warnings} rowLabel="operazione"/>
-                    {analysis.overlaps.length > 0 && <OverlapList overlaps={analysis.overlaps} source="operation"/>}
+                    <FindingList title="Errori bloccanti" severity="error" findings={analysis.errors} rowLabel="operazione"/>
+                    {analysis.overlaps.length > 0 && <OverlapList errors={analysis.errors} overlaps={analysis.overlaps} source="operation"/>}
+                    <FindingList title="Avvisi" severity="warning" findings={analysis.warnings} rowLabel="operazione"/>
 
                     {analysis.changes.length > 0 && (
                         <div style={{maxHeight: "24rem", overflowY: "auto"}} data-testid="change-list">

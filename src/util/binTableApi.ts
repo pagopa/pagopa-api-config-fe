@@ -92,6 +92,34 @@ export const analyzeAdd = async (
     return response.data;
 };
 
+/**
+ * Analyses the PSP Excel again and saves the result as an Excel report to hand to the PSP. The file is called like the
+ * uploaded one, without extension, plus "-report.xlsx".
+ */
+export const downloadAddReport = async (
+    instance: IPublicClientApplication,
+    account: AccountInfo,
+    file: File,
+    update: boolean
+): Promise<void> => {
+    const data = new FormData();
+    data.append("file", file);
+    const response = await axios.post<Blob>(`${baseUrl()}/add/analyze/report`, data, {
+        headers: {...(await authHeaders(instance, account)), "Content-Type": "multipart/form-data"},
+        params: {update},
+        responseType: "blob",
+        timeout: ANALYZE_TIMEOUT_MS
+    });
+    const objectUrl = window.URL.createObjectURL(response.data);
+    const anchor = document.createElement("a");
+    // eslint-disable-next-line functional/immutable-data
+    anchor.href = objectUrl;
+    // eslint-disable-next-line functional/immutable-data
+    anchor.download = `${file.name.replace(/\.[^.]*$/, "")}-report.xlsx`;
+    anchor.click();
+    window.URL.revokeObjectURL(objectUrl);
+};
+
 /** Multipart body of an upload; the optional fields are left out when empty. */
 const uploadBody = (file: File, fields: Readonly<Record<string, string>> = {}): FormData => {
     const data = new FormData();

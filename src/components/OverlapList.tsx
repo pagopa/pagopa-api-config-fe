@@ -1,8 +1,13 @@
 import React from "react";
 import {Badge, Card} from "react-bootstrap";
+import {FindingDto} from "../../generated/api/FindingDto";
 import {OverlapDto} from "../../generated/api/OverlapDto";
 import {compareDigits, DigitRange} from "../util/rangeMath";
 import RangeLanes, {Lane} from "./RangeLanes";
+import SeverityIcon from "./SeverityIcon";
+
+/** The only overlap that blocks: the BIN falls inside an existing range. Other overlaps are warnings. */
+const BLOCKING_OVERLAP_CODE = "ADD-E12";
 
 /** Where the colliding ranges come from: the rows of a PSP file or the operations of a set of manual changes. */
 export type OverlapSource = "file" | "operation";
@@ -31,24 +36,32 @@ const intersectionOf = (a: DigitRange, b: DigitRange): DigitRange => ({
 });
 
 /** Every row that collides, with one comparison per colliding row. */
-export default function OverlapList({overlaps, source}: {
+export default function OverlapList({overlaps, source, errors}: {
     readonly overlaps: ReadonlyArray<OverlapDto>;
     readonly source: OverlapSource;
+    /** Blocking errors of the analysis: an overlap blocks when its row has the overlap error. */
+    readonly errors: ReadonlyArray<FindingDto>;
 }): React.ReactElement {
+    const blockingRows = new Set(errors.filter((error) => error.code === BLOCKING_OVERLAP_CODE).map((error) => error.row));
+    const blocks = (overlap: OverlapDto): boolean => blockingRows.has(overlap.row);
     return (
         <Card className="mb-3">
             <Card.Header>
-                <strong>Intervalli sovrapposti ({overlaps.length})</strong>
+                <div className="d-flex align-items-center" data-testid="overlap-heading">
+                    <SeverityIcon severity={overlaps.some(blocks) ? "error" : "warning"}/>
+                    <strong>Intervalli sovrapposti ({overlaps.length})</strong>
+                </div>
                 <div className="small text-muted">
                     {WORDS[source].hint} Le barre sono su una scala comune; la zona tratteggiata è la parte in conflitto.
                 </div>
             </Card.Header>
             <Card.Body style={{maxHeight: "32rem", overflowY: "auto"}} data-testid="overlap-list">
                 {overlaps.map((overlap) => (
-                    <div key={overlap.row} className="mb-4">
-                        <h6>
+                    <div key={overlap.row} className="mb-4" data-testid="overlap-card">
+                        <h6 className="d-flex align-items-center">
+                            <SeverityIcon severity={blocks(overlap) ? "error" : "warning"}/>
                             {WORDS[source].heading.replace("{n}", String(overlap.row))}{" "}
-                            <Badge variant="danger">{overlap.conflicts.length} {overlap.conflicts.length === 1 ? "conflitto" : "conflitti"}</Badge>
+                            <Badge variant={blocks(overlap) ? "danger" : "warning"} className="ml-2">{overlap.conflicts.length} {overlap.conflicts.length === 1 ? "conflitto" : "conflitti"}</Badge>
                         </h6>
                         {overlap.conflicts.map((conflict, index) => {
                             const own = ownLane(overlap, source);

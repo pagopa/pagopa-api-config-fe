@@ -102,7 +102,8 @@ test("errors and warnings name the operation they refer to", async () => {
     renderPage();
     fireEvent.click(screen.getByText("Analizza"));
 
-    expect(await screen.findByText(/operazione 2/)).toBeInTheDocument();
+    expect((await screen.findAllByRole("columnheader", {name: "Operazione"}))).toHaveLength(2);
+    expect(screen.getByText("No row with key 510000/510000").closest("tr")).toHaveTextContent("ROW-E022");
     expect(screen.getByText("ROW-E02")).toBeInTheDocument();
     expect(screen.getByText("ROW-W03")).toBeInTheDocument();
     expect(screen.getByText("Applica")).toBeDisabled();

@@ -1,10 +1,13 @@
 import React from "react";
-import {fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import ConfirmApplyModal from "../components/ConfirmApplyModal";
 import ApplyResultPanel from "../components/ApplyResultPanel";
 import FindingList from "../components/FindingList";
 import CodeLegend from "../components/CodeLegend";
+import OverlapList from "../components/OverlapList";
+import {OverlapDto} from "../../generated/api/OverlapDto";
+import {SourceEnum} from "../../generated/api/Conflict";
 import {CHECK_FAMILIES} from "../util/checkCodes";
 
 /**
@@ -68,19 +71,20 @@ test("an incomplete result lists every failure and points to the backups", () =>
 });
 
 test("the finding list shows code, row and message and nothing when empty", () => {
-    const {container, rerender} = render(<FindingList title="Avvisi" findings={[{code: "ADD-W02", row: 4, message: "overlap"}]}/>);
+    const {container, rerender} = render(<FindingList title="Avvisi" severity="warning" findings={[{code: "ADD-W02", row: 4, message: "overlap"}]}/>);
     expect(screen.getByText("ADD-W02")).toBeInTheDocument();
-    expect(screen.getByText(/riga 4/)).toBeInTheDocument();
+    expect(screen.getByText("4")).toBeInTheDocument();
+    expect(screen.getByText("overlap")).toBeInTheDocument();
 
-    rerender(<FindingList title="Avvisi" findings={[]}/>);
+    rerender(<FindingList title="Avvisi" severity="warning" findings={[]}/>);
     expect(container).toBeEmptyDOMElement();
 });
 
 test("the finding lists are plain scrollable lists of the same height, with no colored alert", () => {
     const {container} = render(
         <>
-            <FindingList title="Errori bloccanti" findings={[{code: "ADD-E08", row: 2, message: "too short"}]}/>
-            <FindingList title="Avvisi" findings={[{code: "ADD-W01", row: 3, message: "category"}]}/>
+            <FindingList title="Errori bloccanti" severity="error" findings={[{code: "ADD-E08", row: 2, message: "too short"}]}/>
+            <FindingList title="Avvisi" severity="warning" findings={[{code: "ADD-W01", row: 3, message: "category"}]}/>
         </>
     );
 
@@ -94,7 +98,7 @@ test("the finding lists are plain scrollable lists of the same height, with no c
 });
 
 test("the question mark above a list opens the meaning of the codes of that list", () => {
-    render(<FindingList title="Errori bloccanti" findings={[{code: "ADD-E08", row: 2, message: "too short"}]}/>);
+    render(<FindingList title="Errori bloccanti" severity="error" findings={[{code: "ADD-E08", row: 2, message: "too short"}]}/>);
 
     fireEvent.click(screen.getByLabelText("Significato dei codici"));
 
@@ -107,7 +111,7 @@ test("the question mark above a list opens the meaning of the codes of that list
 });
 
 test("a list with codes of two families explains both", () => {
-    render(<FindingList title="Avvisi" findings={[{code: "ADD-W01", row: 1, message: "x"}, {code: "ROW-W03", row: 2, message: "y"}]}/>);
+    render(<FindingList title="Avvisi" severity="warning" findings={[{code: "ADD-W01", row: 1, message: "x"}, {code: "ROW-W03", row: 2, message: "y"}]}/>);
 
     fireEvent.click(screen.getByLabelText("Significato dei codici"));
 
@@ -140,4 +144,57 @@ test("the backup shows its file name without the folder, which is the name of th
 
     expect(screen.getByText("20261209T101451Z_add.csv")).toBeInTheDocument();
     expect(screen.queryByText(/weuafm/)).toBeNull();
+});
+
+
+test("the findings are a table with code, row and description columns", () => {
+    render(<FindingList title="Errori bloccanti" severity="error" findings={[
+        {code: "ADD-E08", row: 2, message: "too short"},
+        {code: "ADD-E02", message: "missing column"}
+    ]}/>);
+
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Codice", "Riga", "Descrizione"]);
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("ADD-E082too short");
+    // a finding that is not tied to a row shows a dash
+    expect(rows[1]).toHaveTextContent("ADD-E02—missing column");
+});
+
+test("the row column is named after what the row counts", () => {
+    render(<FindingList title="Errori bloccanti" severity="error" rowLabel="operazione" findings={[{code: "ROW-E02", row: 1, message: "x"}]}/>);
+
+    expect(screen.getByRole("columnheader", {name: "Operazione"})).toBeInTheDocument();
+});
+
+test("errors get the stop sign and warnings the warning triangle in their heading", () => {
+    const {rerender} = render(<FindingList title="Errori bloccanti" severity="error" findings={[{code: "ADD-E08", row: 2, message: "x"}]}/>);
+    expect(screen.getByTestId("icon-stop")).toBeInTheDocument();
+    expect(screen.queryByTestId("icon-warning")).toBeNull();
+
+    rerender(<FindingList title="Avvisi" severity="warning" findings={[{code: "ADD-W01", row: 2, message: "x"}]}/>);
+    expect(screen.getByTestId("icon-warning")).toBeInTheDocument();
+    expect(screen.queryByTestId("icon-stop")).toBeNull();
+});
+
+const overlap = (row: number): OverlapDto => ({
+    row, bin: "516303", padded_bin: "51630300", abi: "32875", low_range: "5163030000000000000", high_range: "5163039999999999999",
+    conflicts: [{source: SourceEnum.table, partition_key: "516303", abi: "01030", low_range: "5163030000000000000", high_range: "5163039999999999999"}]
+});
+
+test("an overlap that has a blocking error is marked with the stop sign, one that only warns with the triangle", () => {
+    render(<OverlapList source="file" overlaps={[overlap(16), overlap(44)]} errors={[{code: "ADD-E12", row: 16, message: "inside"}]}/>);
+
+    const cards = screen.getAllByTestId("overlap-card");
+    expect(within(cards[0]).getByTestId("icon-stop")).toBeInTheDocument();
+    expect(within(cards[1]).getByTestId("icon-warning")).toBeInTheDocument();
+    // one blocking overlap is enough for the heading of the section
+    expect(within(screen.getByTestId("overlap-heading")).getByTestId("icon-stop")).toBeInTheDocument();
+});
+
+test("when no overlap blocks, the heading of the section has the warning triangle", () => {
+    render(<OverlapList source="file" overlaps={[overlap(44)]} errors={[{code: "ADD-E08", row: 44, message: "another error of the same row"}]}/>);
+
+    expect(within(screen.getByTestId("overlap-heading")).getByTestId("icon-warning")).toBeInTheDocument();
+    expect(within(screen.getByTestId("overlap-heading")).queryByTestId("icon-stop")).toBeNull();
 });
